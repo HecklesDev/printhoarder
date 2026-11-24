@@ -221,3 +221,35 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# PrintHoarder local state and frontend
+node_modules/
+.vite/
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+/data/
+/library/
+/inbox/
+/originals/
+/previews/
+/backups/
+/logs/
+/config/local/
+*.stl
+*.STL
+*.3mf
+*.3MF
+*.obj
+*.OBJ
+*.mtl
+*.zip
+.DS_Store
+Thumbs.db
