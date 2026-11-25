@@ -1,9 +1,17 @@
 # Architecture
 
-Status: proposed technical baseline, not implemented or benchmarked.
+Phase 1 implements the local application foundation. The broader v0.1.0 design follows below.
+
+## Implemented in Phase 1
+
+- FastAPI uses an application factory. The API exposes `/api/health`, `/api/version`, and a bounded, read-only list of the 100 most recent model records at `/api/models`. The OpenAPI JSON is available at `/openapi.json`. Interactive API documentation is disabled to avoid loading assets from external CDNs.
+- Alembic explicitly upgrades SQLite before startup. The API opens the catalog read-only and checks the database revision for readiness. Missing or unmigrated databases return HTTP 503. Uvicorn logs startup and request status, and catalog query failures return generic errors.
+- SQLAlchemy maps catalog IDs, original filenames, unique relative storage paths, indexed SHA-256 hashes, formats, byte counts, and UTC creation times. Model bytes will live under the independently configured storage directory.
+- React uses hash-based navigation and browser-local theme preferences. Vite development and preview proxy same-origin API calls to the loopback backend. The browser polls health and distinguishes a reachable API with an unavailable catalog from a failed connection.
+- Python 3.13 uses pinned runtime and test requirement files. The npm lockfile pins React, TypeScript, Vite and their transitive dependencies. Build and runtime use local assets and system fonts.
 
 ## Shared core
-Python/FastAPI REST backend, React/TypeScript frontend, SQLite with Alembic migrations, Three.js viewer, Trimesh-based inspection; CPU-compatible thumbnail renderer to be evaluated. Docker Compose is the initial distribution. Desktop wrapper technology remains undecided (Tauri/Electron candidates). Avoid coupling core logic to containers, GPU vendors or specific operating systems.
+The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js, Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is planned for initial distribution. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
 
 ## Components
 - API: uploads, model queries, approved naming, settings and processing status.

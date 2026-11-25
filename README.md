@@ -14,7 +14,62 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-Pre-development; no runnable release or installation instructions yet. The first milestone is v0.1.0, a Docker/Dockge-compatible manual model library. AI and desktop packaging follow later.
+The v0.1.0 Phase 1 foundation runs locally and includes a read-only model catalog, a health API, and a browser interface. The v0.1.0 release remains in development.
+
+## Run locally
+
+Install Python 3.13 and Node.js 22.12+ on the Node 22 line, or Node.js 24+. The development baseline is Python 3.13.17, pip 26.2.2, Node 26.13.1, and npm 11.20.0. Run the commands from the repository root. On Windows, skip the venv creation command if `.venv` already exists.
+
+### Windows backend
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+.\.venv\Scripts\python.exe -m alembic -c backend/alembic.ini upgrade head
+.\.venv\Scripts\python.exe -m uvicorn --app-dir backend printhoarder.main:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+### Windows frontend
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+### macOS and Linux backend
+
+```sh
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+.venv/bin/python -m alembic -c backend/alembic.ini upgrade head
+.venv/bin/python -m uvicorn --app-dir backend printhoarder.main:create_app --factory --host 127.0.0.1 --port 8000
+```
+
+### macOS and Linux frontend
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](http://127.0.0.1:8000/api/health). Windows is the initial development platform. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the validation results.
+
+## Configure local paths
+
+Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the backend terminal before running Alembic and Uvicorn. Absolute paths are recommended. Relative overrides resolve from the current working directory.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3`. Use a local disk. |
+| `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Reserved model storage directory. Use a local folder or a mounted NAS path. |
+
+Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
+
+## Verify and build
+
+From the root on Windows, run `.\.venv\Scripts\python.exe -m pytest` and `npm.cmd --prefix frontend run build`. On macOS/Linux, use `.venv/bin/python -m pytest` and `npm --prefix frontend run build`. To serve the build locally with the backend running, use `npm.cmd --prefix frontend run preview` (or `npm` on macOS/Linux) and open [port 4173](http://127.0.0.1:4173). A deployment serving the built files needs a same-origin proxy for `/api`.
 
 Read [PROJECT_STATUS.md](PROJECT_STATUS.md), [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
