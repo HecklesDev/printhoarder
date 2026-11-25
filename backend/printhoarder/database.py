@@ -1,17 +1,24 @@
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, event
 
 from .config import PROJECT_ROOT, Settings
+from .stl import filename_key
 
 
 def catalog_engine(settings: Settings) -> Engine:
-    # SQLite URI mode prevents reads from creating an empty catalog.
+    # Open an existing database only. Alembic creates and migrates the catalog.
     url = settings.database_url.set(
         database=(settings.data_dir / "catalog.sqlite3").as_uri(),
-        query={"mode": "ro", "uri": "true"},
+        query={"mode": "rw", "uri": "true"},
     )
-    return create_engine(url)
+    engine = create_engine(url)
+
+    @event.listens_for(engine, "connect")
+    def register_filename_key(connection, _) -> None:
+        connection.create_function("filename_key", 1, filename_key, deterministic=True)
+
+    return engine
 
 
 def check_schema(engine: Engine) -> bool:

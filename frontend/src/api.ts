@@ -7,6 +7,7 @@ export type Connection =
 export interface Model {
   id: number
   original_filename: string
+  current_filename: string
   format: string
   size_bytes: number
 }
@@ -50,8 +51,35 @@ export function useConnection(): Connection {
   return connection
 }
 
-export async function fetchModels(signal: AbortSignal): Promise<Model[]> {
-  const response = await fetch('/api/models', { signal, cache: 'no-store' })
-  if (!response.ok) throw new Error('Catalog unavailable')
-  return response.json()
+async function requestJson<T>(path: string, options: RequestInit, fallback: string): Promise<T> {
+  const response = await fetch(path, options).catch(() => { throw new Error(fallback) })
+  const body = await response.json().catch(() => null)
+  if (!response.ok || body === null) {
+    throw new Error(typeof body?.detail === 'string' ? body.detail : fallback)
+  }
+  return body
+}
+
+export function fetchModels(query: string, signal: AbortSignal): Promise<Model[]> {
+  const params = new URLSearchParams({ q: query })
+  return requestJson(`/api/models?${params}`, { signal, cache: 'no-store' }, 'Catalog unavailable.')
+}
+
+export function uploadModel(file: File): Promise<Model> {
+  return requestJson('/api/models', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name),
+    },
+    body: file,
+  }, 'Import failed. Check your connection to the backend.')
+}
+
+export function renameModel(id: number, filename: string): Promise<Model> {
+  return requestJson(`/api/models/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ filename }),
+  }, 'Rename failed. Enter a valid STL filename and check your connection.')
 }

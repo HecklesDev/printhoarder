@@ -1,14 +1,20 @@
 # Architecture
 
-Phase 1 implements the local application foundation. The broader v0.1.0 design follows below.
+The local foundation and the first STL workflow are implemented. The broader v0.1.0 design follows below.
 
-## Implemented in Phase 1
+## Implemented foundation
 
-- FastAPI uses an application factory. The API exposes `/api/health`, `/api/version`, and a bounded, read-only list of the 100 most recent model records at `/api/models`. The OpenAPI JSON is available at `/openapi.json`. Interactive API documentation is disabled to avoid loading assets from external CDNs.
-- Alembic explicitly upgrades SQLite before startup. The API opens the catalog read-only and checks the database revision for readiness. Missing or unmigrated databases return HTTP 503. Uvicorn logs startup and request status, and catalog query failures return generic errors.
-- SQLAlchemy maps catalog IDs, original filenames, unique relative storage paths, indexed SHA-256 hashes, formats, byte counts, and UTC creation times. Model bytes will live under the independently configured storage directory.
+- FastAPI uses an application factory and exposes `/api/health` and `/api/version`. The OpenAPI JSON is available at `/openapi.json`. Interactive API documentation is disabled to avoid loading assets from external CDNs.
+- Alembic explicitly upgrades SQLite before startup. The API opens an existing catalog and checks the database revision for readiness. Missing or unmigrated databases return HTTP 503. Uvicorn logs startup and request status, and catalog query failures return generic errors.
+- SQLAlchemy maps catalog IDs, original filenames, unique relative storage paths, indexed SHA-256 hashes, formats, byte counts, and UTC creation times. Model bytes live under the independently configured storage directory.
 - React uses hash-based navigation and browser-local theme preferences. Vite development and preview proxy same-origin API calls to the loopback backend. The browser polls health and distinguishes a reachable API with an unavailable catalog from a failed connection.
 - Python 3.13 uses pinned runtime and test requirement files. The npm lockfile pins React, TypeScript, Vite and their transitive dependencies. Build and runtime use local assets and system fonts.
+
+## STL import and catalog rename
+
+- `POST /api/models` accepts one raw STL as `application/octet-stream` with a UTF-8 percent-encoded filename in `X-Filename`. The app limits the buffered request body to 10 MiB and checks the ASCII facet structure or binary triangle count and coordinates before writing.
+- `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 results, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates the catalog name. Migration `0002_current_filename` lets existing rows continue to show their original names.
+- An immediate SQLite transaction serializes collision checks and writes. Import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
 
 ## Shared core
 The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js, Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is planned for initial distribution. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
