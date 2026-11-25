@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { fetchModels, useConnection, type Model } from './api'
+import { useConnection } from './api'
 import { Navigation, Panel, Status, pages, type Page } from './components'
+import { Import } from './Import'
+import { Library } from './Library'
 
 const themes = ['system', 'light', 'dark'] as const
 type Theme = (typeof themes)[number]
@@ -16,36 +18,6 @@ function storedTheme(): Theme {
   } catch {
     return 'system'
   }
-}
-
-function Library() {
-  const [models, setModels] = useState<Model[]>()
-  const [failed, setFailed] = useState(false)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    void fetchModels(controller.signal).then(setModels).catch(() => {
-      if (!controller.signal.aborted) setFailed(true)
-    })
-    return () => controller.abort()
-  }, [])
-
-  if (failed) return <Panel title="Catalog unavailable"><p>Reopen Library to try again.</p></Panel>
-  if (!models) return <Panel title="Loading catalog"><p role="status">Reading model records…</p></Panel>
-  if (!models.length) return <Panel title="Your library is empty"><p>Imported models will appear here.</p></Panel>
-
-  return (
-    <Panel title="Recent model records">
-      <ul className="models">
-        {models.map(model => (
-          <li key={model.id}>
-            <strong>{model.original_filename}</strong>
-            <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
-          </li>
-        ))}
-      </ul>
-    </Panel>
-  )
 }
 
 export function App() {
@@ -99,8 +71,8 @@ export function App() {
               <p>The library is available when the local catalog is ready.</p>
             </Panel>
         )}
-        {page === 'import' && <Panel title="Import is coming in a later phase"><p>File selection and uploads will be available once local import is implemented.</p></Panel>}
-        {page === 'review' && <Panel title="No items to review"><p>Items that need your input will appear here once import is available.</p></Panel>}
+        {page === 'import' && <Import ready={connection.state === 'connected'} />}
+        {page === 'review' && <Panel title="No items to review"><p>Import and rename models directly from the Import and Library pages.</p></Panel>}
         {page === 'settings' && (
           <Panel title="Appearance">
             <label htmlFor="theme">Theme</label>

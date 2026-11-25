@@ -14,6 +14,7 @@ class CatalogModel(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     original_filename: Mapped[str] = mapped_column(String)
+    current_filename: Mapped[str | None] = mapped_column(String)
     storage_path: Mapped[str] = mapped_column(String, unique=True)
     sha256: Mapped[str] = mapped_column(String(64))
     format: Mapped[str] = mapped_column(String)

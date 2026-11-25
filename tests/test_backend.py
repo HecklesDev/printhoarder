@@ -1,10 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 from pathlib import Path
+from struct import pack
+from urllib.parse import quote
 
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 import pytest
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from printhoarder.catalog import CatalogModel
@@ -12,6 +16,19 @@ from printhoarder.config import Settings
 from printhoarder.main import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
+ASCII_STL = b"""solid triangle
+  facet normal 0 0 1
+    outer loop
+      vertex 0 0 0
+      vertex 1 0 0
+      vertex 0 1 0
+    endloop
+  endfacet
+endsolid triangle
+"""
+BINARY_STL = b"solid binary header".ljust(80, b"\0") + pack(
+    "<I12fH", 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0x8000
+)
 
 
 @pytest.fixture
@@ -51,20 +68,18 @@ def test_migration_and_empty_catalog(configured):
 
 def test_catalog_reads_persisted_record(configured):
     settings, migration = configured
-    command.upgrade(migration, "head")
+    command.upgrade(migration, "0001_catalog")
     engine = create_engine(settings.database_url)
     try:
-        with Session(engine) as session:
-            session.add(CatalogModel(
-                original_filename="synthetic.stl",
-                storage_path="synthetic.stl",
-                sha256="0" * 64,
-                format="stl",
-                size_bytes=42,
-            ))
-            session.commit()
+        with engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO catalog_models "
+                "(original_filename, storage_path, sha256, format, size_bytes, created_at) "
+                "VALUES ('synthetic.stl', 'synthetic.stl', :sha256, 'stl', 42, CURRENT_TIMESTAMP)"
+            ), {"sha256": "0" * 64})
     finally:
         engine.dispose()
+    command.upgrade(migration, "head")
 
     with TestClient(create_app(settings)) as client:
         response = client.get("/api/models")
@@ -72,6 +87,7 @@ def test_catalog_reads_persisted_record(configured):
         assert response.json() == [{
             "id": 1,
             "original_filename": "synthetic.stl",
+            "current_filename": "synthetic.stl",
             "format": "stl",
             "size_bytes": 42,
         }]
@@ -90,3 +106,89 @@ def test_migration_downgrade_and_upgrade(configured):
         assert client.get("/api/health").status_code == 503
         command.upgrade(migration, "head")
         assert client.get("/api/health").status_code == 200
+
+
+def upload(client, filename, data=ASCII_STL):
+    return client.post("/api/models", content=data, headers={
+        "content-type": "application/octet-stream",
+        "x-filename": quote(filename, safe=""),
+    })
+
+
+@pytest.mark.parametrize("data", [ASCII_STL, BINARY_STL], ids=["ascii", "binary"])
+def test_import_rename_search_survives_app_restart(configured, data):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    original_filename = "Pièce 100%.STL"
+    current_filename = "Équerre.stl"
+
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, original_filename, data)
+        assert response.status_code == 201
+        imported = response.json()
+        assert imported["current_filename"] == original_filename
+        assert imported["size_bytes"] == len(data)
+        assert client.get("/api/models").json() == [imported]
+
+        response = client.patch(f"/api/models/{imported['id']}", json={"filename": current_filename})
+        assert response.status_code == 200
+        renamed = response.json()
+        assert renamed == {**imported, "current_filename": current_filename}
+
+    with TestClient(create_app(settings)) as restarted:
+        for query in ["100%", "E\u0301QUERRE", "piÈce"]:
+            assert restarted.get("/api/models", params={"q": query}).json() == [renamed]
+        assert restarted.get("/api/models", params={"q": "_"}).json() == []
+
+    engine = create_engine(settings.database_url)
+    try:
+        with Session(engine) as session:
+            model = session.scalars(select(CatalogModel)).one()
+            assert model.sha256 == sha256(data).hexdigest()
+            stored = settings.storage_dir / model.storage_path
+            assert stored.read_bytes() == data
+            assert set(settings.storage_dir.rglob("*.stl")) == {stored}
+    finally:
+        engine.dispose()
+
+
+def test_concurrent_imports_and_rename_collisions(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client, ThreadPoolExecutor(max_workers=2) as workers:
+        results = workers.map(lambda name: upload(client, name), ["Triangle.stl", "TRIANGLE.STL"])
+        assert sorted(result.status_code for result in results) == [201, 409]
+        other = upload(client, "Other.stl", BINARY_STL).json()
+        response = client.patch(f"/api/models/{other['id']}", json={"filename": "triangle.stl"})
+        assert response.status_code == 409
+        assert client.get("/api/models").json()[0] == other
+        assert len(list(settings.storage_dir.iterdir())) == 2
+
+
+def test_invalid_uploads_leave_no_files(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        for name in ("../escape.stl", "nested\\escape.stl", "CON.details.stl", "wrong.obj"):
+            assert upload(client, name).status_code == 422
+        assert upload(client, "truncated.stl", BINARY_STL[:-1]).status_code == 422
+        assert upload(client, "invalid.stl", b"solid invalid\nendsolid invalid").status_code == 422
+        assert upload(client, "large.stl", b"0" * (10 * 1024 * 1024 + 1)).status_code == 413
+        assert client.get("/api/models").json() == []
+        assert list(settings.storage_dir.iterdir()) == []
+
+
+def test_failed_storage_write_rolls_back(configured, monkeypatch):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+
+    def fail_sync(_):
+        raise OSError("simulated failed storage sync")
+
+    with TestClient(create_app(settings)) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr("printhoarder.library.fsync", fail_sync)
+            assert upload(client, "Retry.stl").status_code == 503
+        assert client.get("/api/models").json() == []
+        assert list(settings.storage_dir.iterdir()) == []
+        assert upload(client, "Retry.stl").status_code == 201

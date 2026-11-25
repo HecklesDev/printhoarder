@@ -1,26 +1,35 @@
 from contextlib import asynccontextmanager
 import logging
+from typing import Annotated
+from urllib.parse import unquote
 
-from fastapi import FastAPI, HTTPException, Response
-from sqlalchemy import select
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from . import __version__
-from .catalog import CatalogModel
 from .config import Settings
 from .database import catalog_engine, check_schema
+from .library import ModelNotFound, ModelRecord, NameCollision, import_model, list_models, rename_model
+from .stl import MAX_UPLOAD_BYTES, validate_filename
 
 logger = logging.getLogger("uvicorn.error")
+
+
+class RenameRequest(BaseModel):
+    filename: str = Field(max_length=255)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     engine = catalog_engine(settings)
+    storage_dir = settings.storage_dir
+    assert storage_dir is not None
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        settings.storage_dir.mkdir(parents=True, exist_ok=True)
+        storage_dir.mkdir(parents=True, exist_ok=True)
         logger.info("PrintHoarder %s started", __version__)
         try:
             yield
@@ -41,6 +50,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except SQLAlchemyError:
             return False
 
+    def require_catalog() -> None:
+        if not catalog_ready():
+            raise HTTPException(503, "Catalog unavailable. Check the database and migrations.")
+
     @app.get("/api/health")
     def health(response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
@@ -53,24 +66,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def version() -> dict[str, str]:
         return {"name": "PrintHoarder", "version": __version__}
 
-    @app.get("/api/models")
-    def models() -> list[dict[str, int | str]]:
-        if not catalog_ready():
-            raise HTTPException(503, "Catalog unavailable. Check the database and migrations.")
+    @app.get("/api/models", dependencies=[Depends(require_catalog)])
+    def models(q: Annotated[str, Query(max_length=255)] = "") -> list[ModelRecord]:
         try:
-            with Session(engine) as session:
-                statement = select(CatalogModel).order_by(CatalogModel.id.desc()).limit(100)
-                return [
-                    {
-                        "id": model.id,
-                        "original_filename": model.original_filename,
-                        "format": model.format,
-                        "size_bytes": model.size_bytes,
-                    }
-                    for model in session.scalars(statement)
-                ]
+            return list_models(engine, q.strip())
         except SQLAlchemyError:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
+
+    @app.post("/api/models", status_code=201, dependencies=[Depends(require_catalog)])
+    async def upload(
+        request: Request, x_filename: Annotated[str, Header(max_length=765)]
+    ) -> ModelRecord:
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/octet-stream":
+            raise HTTPException(415, "Send one STL file as application/octet-stream.")
+        try:
+            filename = unquote(x_filename, errors="strict")
+            validate_filename(filename)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
+                raise HTTPException(413, "The STL file exceeds the 10 MiB limit.")
+            data.extend(chunk)
+
+        try:
+            return await run_in_threadpool(import_model, engine, storage_dir, filename, data)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except NameCollision as exc:
+            raise HTTPException(409, str(exc)) from None
+        except (OSError, SQLAlchemyError):
+            logger.error("STL import failed")
+            raise HTTPException(503, "Could not save the STL. Check catalog and storage access.") from None
+
+    @app.patch("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
+    def rename(model_id: int, change: RenameRequest) -> ModelRecord:
+        try:
+            return rename_model(engine, model_id, change.filename)
+        except ModelNotFound:
+            raise HTTPException(404, "Model not found.") from None
+        except NameCollision as exc:
+            raise HTTPException(409, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except SQLAlchemyError:
+            logger.error("Catalog rename failed")
+            raise HTTPException(503, "Could not update the catalog.") from None
 
     return app

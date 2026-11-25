@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 Phase 1 foundation runs locally and includes a read-only model catalog, a health API, and a browser interface. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL import, filename search, catalog rename, and a health API. The v0.1.0 release remains in development.
 
 ## Run locally
 
@@ -56,6 +56,14 @@ npm run dev
 
 Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](http://127.0.0.1:8000/api/health). Windows is the initial development platform. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the validation results.
 
+## Import and organize an STL
+
+1. In **Import**, choose one ASCII or binary `.stl` file up to 10 MiB, then select **Import STL**.
+2. Open **Library** and use **Search filenames** to find the original or current name.
+3. Select **Rename**, enter a new filename ending in `.stl`, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
+
+PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
+
 ## Configure local paths
 
 Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the backend terminal before running Alembic and Uvicorn. Absolute paths are recommended. Relative overrides resolve from the current working directory.
@@ -63,7 +71,7 @@ Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the bac
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3`. Use a local disk. |
-| `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Reserved model storage directory. Use a local folder or a mounted NAS path. |
+| `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Managed model storage directory. Use a local folder or a mounted NAS path. |
 
 Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
 
