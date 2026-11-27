@@ -21,8 +21,14 @@ The local foundation and the first STL workflow are implemented. The broader v0.
 - `GET /api/models/{id}/preview` reads the original STL through its catalog ID. The API confines the resolved path to managed storage and checks the size and SHA-256 before returning the bytes. The preview uses the same 10 MiB limit as import.
 - The Library loads Three.js and its STL loader on demand. The WebGL 2 renderer centers and scales the mesh for display and draws on camera changes and resize. All reads stay on the app's origin. File and graphics errors appear in the preview dialog while catalog operations remain available.
 
+## Automatic STL thumbnails
+
+- `GET /api/models/{id}/thumbnail` uses the same managed-path, size, and SHA-256 checks as the 3D preview. The STL decoder is shared with import validation. Pillow rasterizes a shaded, orthographic 192 × 144 PNG on the CPU.
+- Library rows load these images lazily. The backend limits concurrent thumbnail jobs to two per process and caches successful PNGs by file SHA-256 and renderer version in the local data directory. Cached images are reused across rename and restart, and the API can still serve an image if the cache is unwritable. Thumbnails are derived files and can be regenerated.
+- The Library displays a placeholder if the model file or thumbnail is unavailable. Search, rename, and the user's 3D preview action remain available.
+
 ## Shared core
-The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js renders interactive STL previews. Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
+The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js renders interactive STL previews and Pillow renders STL thumbnails. Trimesh remains a candidate for deeper model inspection. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
 
 ## Container deployment
 

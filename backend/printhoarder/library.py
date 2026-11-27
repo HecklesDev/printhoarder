@@ -118,13 +118,13 @@ def rename_model(engine: Engine, model_id: int, filename: str) -> ModelRecord:
         return record
 
 
-def read_stl_preview(engine: Engine, storage_dir: Path, model_id: int) -> bytes:
+def read_verified_stl(engine: Engine, storage_dir: Path, model_id: int) -> bytes:
     with Session(engine) as session:
         model = session.get(CatalogModel, model_id)
     if model is None:
         raise ModelNotFound
     if model.format.casefold() != "stl":
-        raise ValueError("3D preview is available for STL files.")
+        raise ValueError("Previews are available for STL files.")
 
     relative = model.storage_path
     if (

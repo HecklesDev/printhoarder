@@ -1,3 +1,4 @@
+from asyncio import Semaphore
 from contextlib import asynccontextmanager
 import logging
 from typing import Annotated
@@ -17,12 +18,14 @@ from .library import (
     NameCollision,
     import_model,
     list_models,
-    read_stl_preview,
+    read_verified_stl,
     rename_model,
 )
 from .stl import MAX_UPLOAD_BYTES, validate_filename
+from .thumbnails import get_thumbnail
 
 logger = logging.getLogger("uvicorn.error")
+MODEL_MEDIA_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
 class RenameRequest(BaseModel):
@@ -34,6 +37,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     engine = catalog_engine(settings)
     storage_dir = settings.storage_dir
     assert storage_dir is not None
+    thumbnail_cache = settings.data_dir / "thumbnails"
+    thumbnail_slots = Semaphore(2)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -82,15 +87,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
 
-    @app.get(
-        "/api/models/{model_id}/preview",
-        dependencies=[Depends(require_catalog)],
-        response_class=Response,
-        responses={200: {"content": {"model/stl": {"schema": {"type": "string", "format": "binary"}}}}},
-    )
-    def preview(model_id: int) -> Response:
+    def stored_stl(model_id: int) -> bytes:
         try:
-            data = read_stl_preview(engine, storage_dir, model_id)
+            return read_verified_stl(engine, storage_dir, model_id)
         except ModelNotFound:
             raise HTTPException(404, "Model not found.") from None
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
@@ -98,13 +97,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         except (OSError, SQLAlchemyError):
-            logger.error("STL preview read failed")
+            logger.error("Stored STL read failed")
             raise HTTPException(503, "Could not read the stored STL.") from None
-        return Response(
-            data,
-            media_type="model/stl",
-            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-        )
+
+    @app.get(
+        "/api/models/{model_id}/preview",
+        dependencies=[Depends(require_catalog)],
+        response_class=Response,
+        responses={200: {"content": {"model/stl": {"schema": {"type": "string", "format": "binary"}}}}},
+    )
+    def preview(model_id: int) -> Response:
+        return Response(stored_stl(model_id), media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
+
+    def model_thumbnail(model_id: int) -> bytes:
+        return get_thumbnail(stored_stl(model_id), thumbnail_cache)
+
+    @app.get(
+        "/api/models/{model_id}/thumbnail",
+        dependencies=[Depends(require_catalog)],
+        response_class=Response,
+        responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}},
+    )
+    async def thumbnail(model_id: int) -> Response:
+        async with thumbnail_slots:
+            try:
+                png = await run_in_threadpool(model_thumbnail, model_id)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            except OSError:
+                logger.error("STL thumbnail render failed")
+                raise HTTPException(503, "Could not render the STL thumbnail.") from None
+        return Response(png, media_type="image/png", headers=MODEL_MEDIA_HEADERS)
 
     @app.post("/api/models", status_code=201, dependencies=[Depends(require_catalog)])
     async def upload(

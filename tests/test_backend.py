@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from struct import pack
 from urllib.parse import quote
@@ -7,6 +8,7 @@ from urllib.parse import quote
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
@@ -157,31 +159,92 @@ def test_import_rename_search_survives_app_restart(configured, data):
         engine.dispose()
 
 
-def test_preview_rejects_modified_missing_and_outside_files(configured):
+def test_model_images_reject_modified_missing_and_outside_files(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
     engine = create_engine(settings.database_url)
     try:
         with TestClient(create_app(settings)) as client:
             imported = upload(client, "preview.stl").json()
-            url = f"/api/models/{imported['id']}/preview"
+            model_url = f"/api/models/{imported['id']}"
+            urls = [f"{model_url}/{route}" for route in ("preview", "thumbnail")]
+            assert client.get(f"{model_url}/thumbnail").status_code == 200
             assert client.get("/api/models/999/preview").status_code == 404
+            assert client.get("/api/models/999/thumbnail").status_code == 404
 
             with Session(engine) as session:
                 model = session.get(CatalogModel, imported["id"])
                 original = settings.storage_dir / model.storage_path
                 original.write_bytes(ASCII_STL.replace(b"triangle", b"TRIANGLE"))
-                assert client.get(url).status_code == 422
+                assert [client.get(url).status_code for url in urls] == [422, 422]
                 original.unlink()
-                assert client.get(url).status_code == 404
+                assert [client.get(url).status_code for url in urls] == [404, 404]
 
                 outside = settings.storage_dir.parent / "outside.stl"
                 outside.write_bytes(ASCII_STL)
                 model.storage_path = "../outside.stl"
                 session.commit()
-            assert client.get(url).status_code == 404
+            assert [client.get(url).status_code for url in urls] == [404, 404]
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("data", [ASCII_STL, BINARY_STL], ids=["ascii", "binary"])
+def test_thumbnail_is_generated_and_reused_after_rename_and_restart(configured, monkeypatch, data):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    cache = settings.data_dir / "thumbnails"
+    digest = sha256(data).hexdigest()
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "thumbnail.stl", data)
+        assert response.status_code == 201
+        model_url = f"/api/models/{response.json()['id']}"
+        assert not cache.exists()
+        image = client.get(f"{model_url}/thumbnail")
+        assert image.status_code == 200
+        assert image.headers["content-type"] == "image/png"
+        assert image.headers["cache-control"] == "no-store"
+        with Image.open(BytesIO(image.content)) as thumbnail:
+            assert thumbnail.size == (192, 144)
+            assert thumbnail.getchannel("A").getbbox() is not None
+        files = list(cache.rglob("*.png"))
+        assert len(files) == 1 and files[0].stem == digest
+        assert files[0].read_bytes() == image.content
+        renamed = client.patch(model_url, json={"filename": "renamed.stl"})
+        assert renamed.status_code == 200
+
+    def unexpected_render(_):
+        pytest.fail("An existing thumbnail should be reused.")
+
+    monkeypatch.setattr("printhoarder.thumbnails.render_thumbnail", unexpected_render)
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get(f"{model_url}/thumbnail").content == image.content
+        assert restarted.get(f"{model_url}/preview").content == data
+
+
+def test_thumbnail_unavailable_keeps_catalog_usable(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    degenerate = ASCII_STL.replace(b"vertex 1 0 0", b"vertex 0 0 0")
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "degenerate.stl", degenerate)
+        assert response.status_code == 201
+        model_url = f"/api/models/{response.json()['id']}"
+        assert client.get(f"{model_url}/thumbnail").status_code == 422
+        assert client.patch(model_url, json={"filename": "renamed.stl"}).status_code == 200
+        assert client.get("/api/models", params={"q": "renamed"}).json()[0]["current_filename"] == "renamed.stl"
+
+
+def test_thumbnail_is_served_when_cache_is_unwritable(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    (settings.data_dir / "thumbnails").write_text("not a directory", encoding="utf-8")
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "uncached.stl")
+        assert response.status_code == 201
+        image = client.get(f"/api/models/{response.json()['id']}/thumbnail")
+        assert image.status_code == 200
+        assert image.headers["content-type"] == "image/png"
 
 
 def test_concurrent_imports_and_rename_collisions(configured):

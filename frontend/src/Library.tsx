@@ -3,6 +3,25 @@ import { fetchModels, renameModel, type Model } from './api'
 import { Panel } from './components'
 import { ModelPreview } from './ModelPreview'
 
+function ModelThumbnail({ id }: { id: number }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="model-thumbnail">
+      {failed ? <span>Thumbnail unavailable</span> : (
+        <img
+          src={`/api/models/${id}/thumbnail`}
+          alt=""
+          width={192}
+          height={144}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </div>
+  )
+}
+
 export function Library() {
   const [models, setModels] = useState<Model[]>()
   const [loadError, setLoadError] = useState('')
@@ -104,12 +123,15 @@ export function Library() {
         <ul className="models">
           {models.map(model => (
             <li key={model.id}>
-              <div className="model-info">
-                <strong>{model.current_filename}</strong>
-                {model.current_filename !== model.original_filename && (
-                  <span>Originally {model.original_filename}</span>
-                )}
-                <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
+              <div className="model-summary">
+                {model.format.toLowerCase() === 'stl' && <ModelThumbnail id={model.id} />}
+                <div className="model-info">
+                  <strong>{model.current_filename}</strong>
+                  {model.current_filename !== model.original_filename && (
+                    <span>Originally {model.original_filename}</span>
+                  )}
+                  <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
+                </div>
               </div>
               {model.format.toLowerCase() === 'stl' && (
                 <div className="form-controls">

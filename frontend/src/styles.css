@@ -85,8 +85,22 @@
   .panel .form-error { color: var(--error); }
   .models { list-style: none; padding: 0; margin: 1rem 0 0; }
   .models li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; border-top: 1px solid var(--border); padding: .6rem 0; overflow-wrap: anywhere; }
+  .model-summary { display: flex; align-items: center; gap: .75rem; min-width: 0; max-width: 100%; }
   .model-info { display: grid; gap: .15rem; min-width: 0; }
   .models span { color: var(--muted); }
+  .model-thumbnail {
+    display: grid;
+    place-items: center;
+    flex: 0 0 6rem;
+    width: 6rem;
+    aspect-ratio: 4 / 3;
+    border: 1px solid var(--border);
+    border-radius: .45rem;
+    overflow: hidden;
+    background: var(--canvas);
+  }
+  .model-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .model-thumbnail span { padding: .25rem; text-align: center; font-size: .72rem; line-height: 1.2; }
   .model-preview {
     width: min(48rem, calc(100% - 2rem));
     max-height: calc(100dvh - 2rem);

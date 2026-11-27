@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 foundation runs locally and includes single-file STL import, filename search, catalog rename, an interactive STL preview, and a health API. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL import, filename search, catalog rename, automatic STL thumbnails, an interactive STL preview, and a health API. The v0.1.0 release remains in development.
 
 ## Run with Docker Compose
 
@@ -63,13 +63,13 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 ## Import and organize an STL
 
 1. In **Import**, choose one ASCII or binary `.stl` file up to 10 MiB, then select **Import STL**.
-2. Open **Library** and use **Search filenames** to find the original or current name.
+2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, enter a new filename ending in `.stl`, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
 
 PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
 
-The STL preview runs locally in a browser with WebGL 2. If preview is unavailable, the Library still supports search and rename.
+Thumbnails are generated locally as STL rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive STL preview uses WebGL 2. The thumbnails, search, and rename features are available without WebGL.
 
 ## Configure local paths
 
@@ -77,7 +77,7 @@ Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the bac
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3`. Use a local disk. |
+| `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3` and the thumbnail cache. Use a local disk. |
 | `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Managed model storage directory. Use a local folder or a mounted NAS path. |
 
 Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
