@@ -3,10 +3,10 @@
 Last updated: 2026-11-27
 
 ## Current milestone: v0.1.0 foundation
-The Docker Compose deployment is merged into `development` at `1ccd255`. The interactive STL preview is on `feature/stl-preview` in the `feat: add interactive STL preview` commit.
+The interactive STL preview is merged into `development` at `73a2864`. Automatic STL thumbnails are on `feature/stl-thumbnails` in the `feat: add automatic STL thumbnails` commit.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
-- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL up to 10 MiB. The Library supports search, rename with case-insensitive collision checks, and an interactive 3D preview. Review Queue is a placeholder.
+- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL up to 10 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and an interactive 3D preview. Review Queue is a placeholder.
 - The development setup runs natively on Windows with loopback services. No Docker or WSL is required.
 
 ## Verification
@@ -37,16 +37,22 @@ The Docker Compose deployment is merged into `development` at `1ccd255`. The int
 - The Windows frontend production build passed. Docker Desktop built and started a healthy separate preview stack. Vite reports its size warning for the 562 kB viewer chunk, which loads only when a preview opens.
 - Headless Edge rendered synthetic ASCII and binary STLs through the Docker app. The browser check verified rotate, drag, zoom, reset, keyboard close and focus restoration, a 360 px viewport, unavailable-file handling, and same-origin requests. Edge also verified the fallback with WebGL disabled and that catalog rename remained available.
 
+## Automatic STL thumbnail verification
+
+- `python -m pytest --basetemp data/stl-thumbnail-pytest` passed 14 tests on Windows. Tests covered ASCII and binary PNG generation, SHA-256 cache reuse after rename and restart, preserving the preview bytes, invalid-file handling, and serving an image when the cache is unwritable.
+- The frontend and Docker Desktop builds passed. Edge with WebGL disabled showed thumbnails for existing ASCII and binary imports and a new model on the Docker stack. It checked that different shapes had different images, search and rename, mobile layout, and the unavailable-thumbnail placeholder. No 3D viewer assets loaded before opening the preview.
+- A synthetic 209,713-triangle binary STL near the upload limit rendered in about 5.5 seconds on the Windows development machine. The first render is CPU-bound. Later requests reuse the PNG.
+
 ## Next session
-1. Review the interactive STL preview on `feature/stl-preview`.
+1. Review the automatic STL thumbnails on `feature/stl-thumbnails`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Expand within v0.1 scope to automatic thumbnails, additional formats, duplicate detection, recovery, and metadata.
+3. Expand within v0.1 scope to additional formats, duplicate detection, recovery, and metadata.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.
 
 ## Open items
-Native macOS and Linux, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Exact-content duplicate reporting, crash recovery for unreferenced copies, multipart and batch imports, automatic thumbnails, backup/restore, branding finalization, trademark clearance, and licensing remain open.
+Native macOS and Linux, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Exact-content duplicate reporting, crash recovery for unreferenced copies, multipart and batch imports, backup/restore, branding finalization, trademark clearance, and licensing remain open.
 
 ## Handoff rule
 At each session end, record branch/commit, completed work, test commands/results, known issues and next action here; commit and push reviewed changes to the relevant branch.

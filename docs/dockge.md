@@ -37,7 +37,7 @@ The stack uses two Docker volumes on the host. Keep the catalog volume and Docke
 
 | Volume | Container path | Contents |
 | --- | --- | --- |
-| `catalog` | `/var/lib/printhoarder/catalog` | SQLite catalog and journal files |
+| `catalog` | `/var/lib/printhoarder/catalog` | SQLite catalog, journal files, and thumbnail cache |
 | `models` | `/var/lib/printhoarder/models` | Original model bytes |
 
 The container runs as UID and GID `10001`. To use a host directory or a host-mounted NAS for model storage, replace the `models:/var/lib/printhoarder/models` service mount with the following long-form bind mount and set `PRINTHOARDER_MODELS_PATH` in `.env` to its absolute host path. Set the directory's permissions or NAS mapping so UID and GID `10001` can write. Verify the share is mounted before starting the stack. Keep one running instance per catalog and model store.

@@ -13,4 +13,6 @@
 - Added a Docker Compose stack with a multi-stage build, loopback port, startup migrations, and persistent storage. Documented Dockge deployment and prepared a source bundle.
 - Validated Compose configuration and the production web entry point on Windows. Built the image on Docker Desktop and verified that an imported and renamed STL retained its catalog entry and original SHA-256 after container recreation. Dockge host verification remains pending.
 - Added on-demand 3D previews for ASCII and binary STLs with rotate, zoom, reset, and an unavailable-preview message. The preview API checks that the file is inside model storage and matches the original SHA-256.
-- Verified 10 backend tests, the frontend and Docker builds, and rendering and fallback in Edge. Automatic thumbnails are a separate milestone.
+- Verified 10 backend tests, the frontend and Docker builds, and rendering and fallback in Edge.
+- Added CPU-rendered STL thumbnails to Library rows for existing and new imports. The PNG cache survives rename and restart. Missing or invalid model files show a placeholder.
+- Verified 14 backend tests, the frontend and Docker builds, and Library thumbnails in Edge with WebGL disabled.
