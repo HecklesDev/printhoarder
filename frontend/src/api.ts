@@ -65,6 +65,18 @@ export function fetchModels(query: string, signal: AbortSignal): Promise<Model[]
   return requestJson(`/api/models?${params}`, { signal, cache: 'no-store' }, 'Catalog unavailable.')
 }
 
+export async function fetchPreview(id: number, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(`/api/models/${id}/preview`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    cache: 'no-store',
+  }).catch(() => { throw new Error('Could not load the stored STL.') })
+  if (!response.ok) {
+    const body = await response.json().catch(() => null)
+    throw new Error(typeof body?.detail === 'string' ? body.detail : 'Could not load the stored STL.')
+  }
+  return response.arrayBuffer()
+}
+
 export function uploadModel(file: File): Promise<Model> {
   return requestJson('/api/models', {
     method: 'POST',

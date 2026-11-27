@@ -16,8 +16,13 @@ The local foundation and the first STL workflow are implemented. The broader v0.
 - `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 results, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates the catalog name. Migration `0002_current_filename` lets existing rows continue to show their original names.
 - An immediate SQLite transaction serializes collision checks and writes. Import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
 
+## Interactive STL preview
+
+- `GET /api/models/{id}/preview` reads the original STL through its catalog ID. The API confines the resolved path to managed storage and checks the size and SHA-256 before returning the bytes. The preview uses the same 10 MiB limit as import.
+- The Library loads Three.js and its STL loader on demand. The WebGL 2 renderer centers and scales the mesh for display and draws on camera changes and resize. All reads stay on the app's origin. File and graphics errors appear in the preview dialog while catalog operations remain available.
+
 ## Shared core
-The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js, Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
+The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js renders interactive STL previews. Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
 
 ## Container deployment
 
