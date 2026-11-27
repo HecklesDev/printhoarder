@@ -139,6 +139,11 @@ def test_import_rename_search_survives_app_restart(configured, data):
         for query in ["100%", "E\u0301QUERRE", "piÈce"]:
             assert restarted.get("/api/models", params={"q": query}).json() == [renamed]
         assert restarted.get("/api/models", params={"q": "_"}).json() == []
+        preview = restarted.get(f"/api/models/{imported['id']}/preview")
+        assert preview.status_code == 200
+        assert preview.headers["content-type"] == "model/stl"
+        assert preview.headers["cache-control"] == "no-store"
+        assert preview.content == data
 
     engine = create_engine(settings.database_url)
     try:
@@ -148,6 +153,33 @@ def test_import_rename_search_survives_app_restart(configured, data):
             stored = settings.storage_dir / model.storage_path
             assert stored.read_bytes() == data
             assert set(settings.storage_dir.rglob("*.stl")) == {stored}
+    finally:
+        engine.dispose()
+
+
+def test_preview_rejects_modified_missing_and_outside_files(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    engine = create_engine(settings.database_url)
+    try:
+        with TestClient(create_app(settings)) as client:
+            imported = upload(client, "preview.stl").json()
+            url = f"/api/models/{imported['id']}/preview"
+            assert client.get("/api/models/999/preview").status_code == 404
+
+            with Session(engine) as session:
+                model = session.get(CatalogModel, imported["id"])
+                original = settings.storage_dir / model.storage_path
+                original.write_bytes(ASCII_STL.replace(b"triangle", b"TRIANGLE"))
+                assert client.get(url).status_code == 422
+                original.unlink()
+                assert client.get(url).status_code == 404
+
+                outside = settings.storage_dir.parent / "outside.stl"
+                outside.write_bytes(ASCII_STL)
+                model.storage_path = "../outside.stl"
+                session.commit()
+            assert client.get(url).status_code == 404
     finally:
         engine.dispose()
 

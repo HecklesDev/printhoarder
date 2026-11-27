@@ -9,7 +9,7 @@ from sqlalchemy import Engine, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from .catalog import CatalogModel
-from .stl import filename_key, validate_filename, validate_stl
+from .stl import MAX_UPLOAD_BYTES, filename_key, validate_filename, validate_stl
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -116,3 +116,31 @@ def rename_model(engine: Engine, model_id: int, filename: str) -> ModelRecord:
         record = ModelRecord.from_model(model)
         session.commit()
         return record
+
+
+def read_stl_preview(engine: Engine, storage_dir: Path, model_id: int) -> bytes:
+    with Session(engine) as session:
+        model = session.get(CatalogModel, model_id)
+    if model is None:
+        raise ModelNotFound
+    if model.format.casefold() != "stl":
+        raise ValueError("3D preview is available for STL files.")
+
+    relative = model.storage_path
+    if (
+        any(part in ("", ".", "..") for part in relative.split("/"))
+        or any(char in relative for char in ("\\", ":", "\0"))
+    ):
+        raise FileNotFoundError
+
+    stored = (storage_dir / relative).resolve(strict=True)
+    if not stored.is_relative_to(storage_dir) or not stored.is_file():
+        raise FileNotFoundError
+
+    with stored.open("rb") as source:
+        data = source.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise ValueError("The stored STL exceeds the preview size limit.")
+    if len(data) != model.size_bytes or sha256(data).hexdigest() != model.sha256:
+        raise ValueError("The stored STL does not match the catalog entry.")
+    return data

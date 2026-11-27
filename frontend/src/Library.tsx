@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { fetchModels, renameModel, type Model } from './api'
 import { Panel } from './components'
+import { ModelPreview } from './ModelPreview'
 
 export function Library() {
   const [models, setModels] = useState<Model[]>()
@@ -13,6 +14,7 @@ export function Library() {
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState('')
   const [message, setMessage] = useState('')
+  const [preview, setPreview] = useState<Model>()
 
   useEffect(() => {
     const controller = new AbortController()
@@ -110,23 +112,33 @@ export function Library() {
                 <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
               </div>
               {model.format.toLowerCase() === 'stl' && (
-                <button
-                  className="secondary"
-                  type="button"
-                  aria-label={`Rename ${model.current_filename}`}
-                  disabled={renaming}
-                  onClick={() => {
-                    setEditing(model)
-                    setFilename(model.current_filename)
-                    setMessage('')
-                    setRenameError('')
-                  }}
-                >Rename</button>
+                <div className="form-controls">
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label={`3D preview of ${model.current_filename}`}
+                    onClick={() => setPreview(model)}
+                  >3D preview</button>
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-label={`Rename ${model.current_filename}`}
+                    disabled={renaming}
+                    onClick={() => {
+                      setEditing(model)
+                      setFilename(model.current_filename)
+                      setMessage('')
+                      setRenameError('')
+                    }}
+                  >Rename</button>
+                </div>
               )}
             </li>
           ))}
         </ul>
       )}
+      {preview && <ModelPreview model={preview} onClose={() => setPreview(undefined)} />}
     </Panel>
   )
 }

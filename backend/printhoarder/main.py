@@ -11,7 +11,15 @@ from starlette.concurrency import run_in_threadpool
 from . import __version__
 from .config import Settings
 from .database import catalog_engine, check_schema
-from .library import ModelNotFound, ModelRecord, NameCollision, import_model, list_models, rename_model
+from .library import (
+    ModelNotFound,
+    ModelRecord,
+    NameCollision,
+    import_model,
+    list_models,
+    read_stl_preview,
+    rename_model,
+)
 from .stl import MAX_UPLOAD_BYTES, validate_filename
 
 logger = logging.getLogger("uvicorn.error")
@@ -73,6 +81,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except SQLAlchemyError:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
+
+    @app.get(
+        "/api/models/{model_id}/preview",
+        dependencies=[Depends(require_catalog)],
+        response_class=Response,
+        responses={200: {"content": {"model/stl": {"schema": {"type": "string", "format": "binary"}}}}},
+    )
+    def preview(model_id: int) -> Response:
+        try:
+            data = read_stl_preview(engine, storage_dir, model_id)
+        except ModelNotFound:
+            raise HTTPException(404, "Model not found.") from None
+        except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+            raise HTTPException(404, "The stored STL is unavailable.") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        except (OSError, SQLAlchemyError):
+            logger.error("STL preview read failed")
+            raise HTTPException(503, "Could not read the stored STL.") from None
+        return Response(
+            data,
+            media_type="model/stl",
+            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
 
     @app.post("/api/models", status_code=201, dependencies=[Depends(require_catalog)])
     async def upload(

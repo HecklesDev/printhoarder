@@ -87,6 +87,33 @@
   .models li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; border-top: 1px solid var(--border); padding: .6rem 0; overflow-wrap: anywhere; }
   .model-info { display: grid; gap: .15rem; min-width: 0; }
   .models span { color: var(--muted); }
+  .model-preview {
+    width: min(48rem, calc(100% - 2rem));
+    max-height: calc(100dvh - 2rem);
+    padding: clamp(.85rem, 3vw, 1.4rem);
+    border: 1px solid var(--border);
+    border-radius: .8rem;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .model-preview::backdrop { background: rgb(13 12 10 / .68); }
+  .preview-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .85rem; }
+  .preview-heading h2 { min-width: 0; overflow-wrap: anywhere; }
+  .preview-viewport {
+    position: relative;
+    height: clamp(13rem, 55dvh, 32rem);
+    border: 1px solid var(--border);
+    border-radius: .5rem;
+    overflow: hidden;
+    background: var(--canvas);
+  }
+  .preview-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+  .preview-viewport canvas:active { cursor: grabbing; }
+  .preview-viewport canvas[aria-hidden='true'] { visibility: hidden; }
+  .preview-viewport .preview-message { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 1rem; text-align: center; }
+  .preview-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; margin-top: .75rem; }
+  .preview-controls button { min-width: 2.5rem; }
+  .preview-tip { font-size: .875rem; }
 
   @media (max-width: 42rem) {
     .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
