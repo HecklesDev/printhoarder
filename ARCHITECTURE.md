@@ -17,7 +17,13 @@ The local foundation and the first STL workflow are implemented. The broader v0.
 - An immediate SQLite transaction serializes collision checks and writes. Import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
 
 ## Shared core
-The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js, Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is planned for initial distribution. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
+The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js, Trimesh and a CPU-compatible thumbnail renderer remain candidates for later phases. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
+
+## Container deployment
+
+- The multi-stage build uses Node 26.13.1 to build the frontend and runs the app under Python 3.13.18. The runtime serves the built frontend and API from FastAPI on one origin and runs Alembic before starting Uvicorn.
+- The Compose service runs as an unprivileged user with a read-only root filesystem and separate writable volumes for the SQLite catalog and original model bytes. The Docker build context includes only the sources and dependency files needed to build it.
+- The host port binds to loopback by default and the health check probes the migrated catalog. See the [Dockge guide](docs/dockge.md) for host access and persistent storage options.
 
 ## Components
 - API: uploads, model queries, approved naming, settings and processing status.

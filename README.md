@@ -16,6 +16,10 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 ## Status
 The v0.1.0 foundation runs locally and includes single-file STL import, filename search, catalog rename, and a health API. The v0.1.0 release remains in development.
 
+## Run with Docker Compose
+
+From the checkout root on a Docker host, run `docker compose up -d --build --wait` and open `http://127.0.0.1:8080` on the host. See the [Dockge deployment guide](docs/dockge.md) for stack discovery, remote access, storage configuration, and the persistence check.
+
 ## Run locally
 
 Install Python 3.13 and Node.js 22.12+ on the Node 22 line, or Node.js 24+. The development baseline is Python 3.13.17, pip 26.2.2, Node 26.13.1, and npm 11.20.0. Run the commands from the repository root. On Windows, skip the venv creation command if `.venv` already exists.
@@ -77,7 +81,7 @@ Keep the SQLite data directory on a local filesystem even when model storage use
 
 ## Verify and build
 
-From the root on Windows, run `.\.venv\Scripts\python.exe -m pytest` and `npm.cmd --prefix frontend run build`. On macOS/Linux, use `.venv/bin/python -m pytest` and `npm --prefix frontend run build`. To serve the build locally with the backend running, use `npm.cmd --prefix frontend run preview` (or `npm` on macOS/Linux) and open [port 4173](http://127.0.0.1:4173). A deployment serving the built files needs a same-origin proxy for `/api`.
+From the root on Windows, run `.\.venv\Scripts\python.exe -m pytest` and `npm.cmd --prefix frontend run build`. On macOS/Linux, use `.venv/bin/python -m pytest` and `npm --prefix frontend run build`. To serve the build locally with the backend running, use `npm.cmd --prefix frontend run preview` (or `npm` on macOS/Linux) and open [port 4173](http://127.0.0.1:4173). When serving the build separately, route `/api` to the backend on the same origin.
 
 Read [PROJECT_STATUS.md](PROJECT_STATUS.md), [ROADMAP.md](ROADMAP.md), [ARCHITECTURE.md](ARCHITECTURE.md), [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
 
