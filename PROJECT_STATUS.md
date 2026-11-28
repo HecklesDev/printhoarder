@@ -1,12 +1,12 @@
 # Project status
 
-Last updated: 2026-11-27
+Last updated: 2026-11-28
 
 ## Current milestone: v0.1.0 foundation
-The interactive STL preview is merged into `development` at `73a2864`. Automatic STL thumbnails are on `feature/stl-thumbnails` in the `feat: add automatic STL thumbnails` commit.
+Automatic STL thumbnails are merged into `development` at `084b6b9`. Exact STL duplicate detection is on `feature/stl-duplicates` in the `feat: detect exact STL duplicates on import` commit.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
-- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL up to 10 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and an interactive 3D preview. Review Queue is a placeholder.
+- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and an interactive 3D preview. Review Queue is a placeholder.
 - The development setup runs natively on Windows with loopback services. No Docker or WSL is required.
 
 ## Verification
@@ -43,16 +43,21 @@ The interactive STL preview is merged into `development` at `73a2864`. Automatic
 - The frontend and Docker Desktop builds passed. Edge with WebGL disabled showed thumbnails for existing ASCII and binary imports and a new model on the Docker stack. It checked that different shapes had different images, search and rename, mobile layout, and the unavailable-thumbnail placeholder. No 3D viewer assets loaded before opening the preview.
 - A synthetic 209,713-triangle binary STL near the upload limit rendered in about 5.5 seconds on the Windows development machine. The first render is CPU-bound. Later requests reuse the PNG.
 
+## Exact STL duplicate detection verification
+
+- `python -m pytest --basetemp data/stl-duplicate-pytest` passed 18 tests on Windows. Tests covered ASCII and binary duplicate detection across rename and restart, simultaneous imports, filename conflicts with different bytes, and preservation of existing duplicate records.
+- The frontend production build passed and Docker Desktop rebuilt the existing preview stack with its catalog and model volumes. Edge verified the duplicate notice for the same filename and a different filename, the current Library name after rename, and the separate filename-conflict message. The test found one catalog record and confirmed that the stored STL still matched the imported bytes.
+
 ## Next session
-1. Review the automatic STL thumbnails on `feature/stl-thumbnails`.
+1. Review exact STL duplicate detection on `feature/stl-duplicates`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Expand within v0.1 scope to additional formats, duplicate detection, recovery, and metadata.
+3. Expand within v0.1 scope to additional formats, recovery, and metadata.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.
 
 ## Open items
-Native macOS and Linux, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Exact-content duplicate reporting, crash recovery for unreferenced copies, multipart and batch imports, backup/restore, branding finalization, trademark clearance, and licensing remain open.
+Native macOS and Linux, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Duplicate detection compares exact file bytes by SHA-256. Crash recovery for unreferenced copies, multipart and batch imports, backup/restore, branding finalization, trademark clearance, and licensing remain open.
 
 ## Handoff rule
 At each session end, record branch/commit, completed work, test commands/results, known issues and next action here; commit and push reviewed changes to the relevant branch.

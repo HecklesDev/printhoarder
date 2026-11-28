@@ -40,6 +40,12 @@ class ModelRecord(BaseModel):
         )
 
 
+class DuplicateStl(Exception):
+    def __init__(self, existing: ModelRecord) -> None:
+        super().__init__("This STL is already in your library.")
+        self.existing = existing
+
+
 CURRENT_NAME = func.coalesce(CatalogModel.current_filename, CatalogModel.original_filename)
 
 
@@ -67,8 +73,16 @@ def import_model(engine: Engine, storage_dir: Path, filename: str, data: bytearr
     validate_stl(data)
     digest = sha256(data).hexdigest()
     with Session(engine) as session:
-        # Serialize the name check and write across processes sharing this SQLite catalog.
+        # Serialize duplicate and name checks with the write across importers.
         session.execute(text("BEGIN IMMEDIATE"))
+        existing = session.scalar(
+            select(CatalogModel)
+            .where(CatalogModel.sha256 == digest)
+            .order_by(CatalogModel.id)
+            .limit(1)
+        )
+        if existing is not None:
+            raise DuplicateStl(ModelRecord.from_model(existing))
         _check_name(session, filename)
         directory = Path(mkdtemp(prefix="model-", dir=storage_dir))
         original = directory / "original.stl"

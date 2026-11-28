@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { uploadModel, type Model } from './api'
+import { DuplicateStlError, uploadModel } from './api'
 import { Panel } from './components'
 
 export function Import({ ready }: { ready: boolean }) {
   const [file, setFile] = useState<File>()
-  const [imported, setImported] = useState<Model>()
+  const [result, setResult] = useState<{ kind: 'imported' | 'duplicate'; filename: string }>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -14,16 +14,21 @@ export function Import({ ready }: { ready: boolean }) {
     const form = event.currentTarget
     setBusy(true)
     setError('')
-    setImported(undefined)
+    setResult(undefined)
     try {
-      setImported(await uploadModel(file))
-      setFile(undefined)
-      form.reset()
+      const imported = await uploadModel(file)
+      setResult({ kind: 'imported', filename: imported.current_filename })
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Import failed.')
+      if (!(failure instanceof DuplicateStlError)) {
+        setError(failure instanceof Error ? failure.message : 'Import failed.')
+        return
+      }
+      setResult({ kind: 'duplicate', filename: failure.existingFilename })
     } finally {
       setBusy(false)
     }
+    setFile(undefined)
+    form.reset()
   }
 
   return (
@@ -40,7 +45,7 @@ export function Import({ ready }: { ready: boolean }) {
             onChange={event => {
               setFile(event.target.files?.[0])
               setError('')
-              setImported(undefined)
+              setResult(undefined)
             }}
           />
           <button className="action" disabled={!ready || !file || busy} type="submit">
@@ -50,9 +55,13 @@ export function Import({ ready }: { ready: boolean }) {
       </form>
       {!ready && <p>Import is available when the local catalog is ready.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
-      {imported && (
+      {result && (
         <>
-          <p role="status">Imported {imported.current_filename}.</p>
+          <p role="status">
+            {result.kind === 'duplicate'
+              ? <>Already in your Library as <strong>{result.filename}</strong>.</>
+              : <>Imported {result.filename}.</>}
+          </p>
           <a className="action" href="#library">View library</a>
         </>
       )}

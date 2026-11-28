@@ -251,12 +251,92 @@ def test_concurrent_imports_and_rename_collisions(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
     with TestClient(create_app(settings)) as client, ThreadPoolExecutor(max_workers=2) as workers:
-        results = workers.map(lambda name: upload(client, name), ["Triangle.stl", "TRIANGLE.STL"])
-        assert sorted(result.status_code for result in results) == [201, 409]
+        uploads = [
+            ("Triangle.stl", ASCII_STL),
+            ("TRIANGLE.STL", ASCII_STL.replace(b"vertex 1 0 0", b"vertex 2 0 0")),
+        ]
+        imported, conflict = sorted(
+            workers.map(lambda item: upload(client, *item), uploads),
+            key=lambda result: result.status_code,
+        )
+        assert (imported.status_code, conflict.status_code) == (201, 409)
+        assert conflict.json() == {"detail": "A model with that filename already exists."}
+        # The binary form has the same triangle geometry but different bytes.
         other = upload(client, "Other.stl", BINARY_STL).json()
         response = client.patch(f"/api/models/{other['id']}", json={"filename": "triangle.stl"})
         assert response.status_code == 409
         assert client.get("/api/models").json()[0] == other
+        assert len(list(settings.storage_dir.iterdir())) == 2
+
+
+@pytest.mark.parametrize("data", [ASCII_STL, BINARY_STL], ids=["ascii", "binary"])
+def test_exact_duplicates_report_the_existing_record_after_rename_and_restart(configured, data):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        first = upload(client, "First.stl", data)
+        assert first.status_code == 201
+        model_url = f"/api/models/{first.json()['id']}"
+        duplicate = upload(client, "First.stl", data)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["code"] == "duplicate_stl"
+        renamed = client.patch(model_url, json={"filename": "Équerre.stl"})
+        assert renamed.status_code == 200
+
+    with TestClient(create_app(settings)) as restarted:
+        duplicate = upload(restarted, "Different name.stl", data)
+        assert duplicate.status_code == 409
+        assert duplicate.json() == {"detail": {
+            "code": "duplicate_stl",
+            "message": "This STL is already in your library.",
+            "existing": renamed.json(),
+        }}
+        assert restarted.get("/api/models").json() == [renamed.json()]
+        assert restarted.get(f"{model_url}/preview").content == data
+    stored, = settings.storage_dir.glob("*/original.stl")
+    assert stored.read_bytes() == data
+    assert list(settings.storage_dir.iterdir()) == [stored.parent]
+
+
+def test_concurrent_duplicate_uploads_save_one_copy(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client, ThreadPoolExecutor(max_workers=2) as workers:
+        imported, duplicate = sorted(
+            workers.map(lambda name: upload(client, name), ["First.stl", "Copy.stl"]),
+            key=lambda result: result.status_code,
+        )
+        assert (imported.status_code, duplicate.status_code) == (201, 409)
+        assert duplicate.json()["detail"]["existing"] == imported.json()
+        assert client.get("/api/models").json() == [imported.json()]
+    assert len(list(settings.storage_dir.iterdir())) == 1
+
+
+def test_duplicate_check_preserves_preexisting_matching_records(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        first = upload(client, "First.stl").json()
+        legacy = settings.storage_dir / "legacy-copy.stl"
+        legacy.write_bytes(ASCII_STL)
+        engine = create_engine(settings.database_url)
+        try:
+            with Session(engine) as session, session.begin():
+                session.add(CatalogModel(
+                    original_filename=legacy.name,
+                    storage_path=legacy.name,
+                    sha256=sha256(ASCII_STL).hexdigest(),
+                    format="stl",
+                    size_bytes=len(ASCII_STL),
+                ))
+        finally:
+            engine.dispose()
+        before = client.get("/api/models").json()
+        duplicate = upload(client, "Another.stl")
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["existing"] == first
+        assert client.get("/api/models").json() == before
+        assert legacy.read_bytes() == ASCII_STL
         assert len(list(settings.storage_dir.iterdir())) == 2
 
 
