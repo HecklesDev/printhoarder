@@ -12,6 +12,15 @@ export interface Model {
   size_bytes: number
 }
 
+export class DuplicateStlError extends Error {
+  readonly existingFilename: string
+
+  constructor(existingFilename: string) {
+    super('This STL is already in your Library.')
+    this.existingFilename = existingFilename
+  }
+}
+
 export function useConnection(): Connection {
   const [connection, setConnection] = useState<Connection>({ state: 'checking' })
 
@@ -54,8 +63,13 @@ export function useConnection(): Connection {
 async function requestJson<T>(path: string, options: RequestInit, fallback: string): Promise<T> {
   const response = await fetch(path, options).catch(() => { throw new Error(fallback) })
   const body = await response.json().catch(() => null)
+  const detail = body?.detail
+  if (response.status === 409 && detail?.code === 'duplicate_stl' &&
+      typeof detail.existing?.current_filename === 'string') {
+    throw new DuplicateStlError(detail.existing.current_filename)
+  }
   if (!response.ok || body === null) {
-    throw new Error(typeof body?.detail === 'string' ? body.detail : fallback)
+    throw new Error(typeof detail === 'string' ? detail : fallback)
   }
   return body
 }

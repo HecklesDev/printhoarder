@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 foundation runs locally and includes single-file STL import, filename search, catalog rename, automatic STL thumbnails, an interactive STL preview, and a health API. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL import with exact duplicate detection, filename search, catalog rename, automatic STL thumbnails, an interactive STL preview, and a health API. The v0.1.0 release remains in development.
 
 ## Run with Docker Compose
 
@@ -68,6 +68,8 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
 
 PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
+
+If you import an STL with identical bytes, PrintHoarder shows the existing entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. A different STL that uses a name already in the Library gets a filename-conflict message.
 
 Thumbnails are generated locally as STL rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive STL preview uses WebGL 2. The thumbnails, search, and rename features are available without WebGL.
 

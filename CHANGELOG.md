@@ -16,3 +16,5 @@
 - Verified 10 backend tests, the frontend and Docker builds, and rendering and fallback in Edge.
 - Added CPU-rendered STL thumbnails to Library rows for existing and new imports. The PNG cache survives rename and restart. Missing or invalid model files show a placeholder.
 - Verified 14 backend tests, the frontend and Docker builds, and Library thumbnails in Edge with WebGL disabled.
+- Added exact STL duplicate detection by SHA-256. Import reports the existing entry's current name and keeps the existing copy, even when the incoming file uses a different name.
+- Verified 18 backend tests, the frontend and Docker builds, and the duplicate and filename-conflict messages in Edge.

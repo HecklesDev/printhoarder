@@ -10,11 +10,12 @@ The local foundation and the first STL workflow are implemented. The broader v0.
 - React uses hash-based navigation and browser-local theme preferences. Vite development and preview proxy same-origin API calls to the loopback backend. The browser polls health and distinguishes a reachable API with an unavailable catalog from a failed connection.
 - Python 3.13 uses pinned runtime and test requirement files. The npm lockfile pins React, TypeScript, Vite and their transitive dependencies. Build and runtime use local assets and system fonts.
 
-## STL import and catalog rename
+## STL import, duplicate detection, and catalog rename
 
 - `POST /api/models` accepts one raw STL as `application/octet-stream` with a UTF-8 percent-encoded filename in `X-Filename`. The app limits the buffered request body to 10 MiB and checks the ASCII facet structure or binary triangle count and coordinates before writing.
 - `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 results, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates the catalog name. Migration `0002_current_filename` lets existing rows continue to show their original names.
-- An immediate SQLite transaction serializes collision checks and writes. Import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
+- An immediate SQLite transaction serializes the indexed SHA-256 lookup, filename check, and write. A matching hash returns HTTP 409 with `detail.code` set to `duplicate_stl` and the existing catalog record in `detail.existing`. The API selects the lowest matching catalog ID if the library already contains several exact copies. Existing catalog entries and stored files are preserved.
+- A new import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
 
 ## Interactive STL preview
 

@@ -13,6 +13,7 @@ from . import __version__
 from .config import Settings
 from .database import catalog_engine, check_schema
 from .library import (
+    DuplicateStl,
     ModelNotFound,
     ModelRecord,
     NameCollision,
@@ -129,7 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(503, "Could not render the STL thumbnail.") from None
         return Response(png, media_type="image/png", headers=MODEL_MEDIA_HEADERS)
 
-    @app.post("/api/models", status_code=201, dependencies=[Depends(require_catalog)])
+    @app.post(
+        "/api/models",
+        status_code=201,
+        dependencies=[Depends(require_catalog)],
+        responses={409: {"description": "An exact duplicate or a filename conflict."}},
+    )
     async def upload(
         request: Request, x_filename: Annotated[str, Header(max_length=765)]
     ) -> ModelRecord:
@@ -152,6 +158,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return await run_in_threadpool(import_model, engine, storage_dir, filename, data)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
+        except DuplicateStl as exc:
+            raise HTTPException(409, {
+                "code": "duplicate_stl",
+                "message": str(exc),
+                "existing": exc.existing.model_dump(),
+            }) from None
         except NameCollision as exc:
             raise HTTPException(409, str(exc)) from None
         except (OSError, SQLAlchemyError):
