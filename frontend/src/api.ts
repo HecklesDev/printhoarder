@@ -12,11 +12,15 @@ export interface Model {
   size_bytes: number
 }
 
-export class DuplicateStlError extends Error {
+export function supportsModelPreview(format: string): boolean {
+  return ['stl', '3mf'].includes(format.toLowerCase())
+}
+
+export class DuplicateModelError extends Error {
   readonly existingFilename: string
 
   constructor(existingFilename: string) {
-    super('This STL is already in your Library.')
+    super('This model is already in your Library.')
     this.existingFilename = existingFilename
   }
 }
@@ -64,9 +68,9 @@ async function requestJson<T>(path: string, options: RequestInit, fallback: stri
   const response = await fetch(path, options).catch(() => { throw new Error(fallback) })
   const body = await response.json().catch(() => null)
   const detail = body?.detail
-  if (response.status === 409 && detail?.code === 'duplicate_stl' &&
+  if (response.status === 409 && ['duplicate_stl', 'duplicate_3mf'].includes(detail?.code) &&
       typeof detail.existing?.current_filename === 'string') {
-    throw new DuplicateStlError(detail.existing.current_filename)
+    throw new DuplicateModelError(detail.existing.current_filename)
   }
   if (!response.ok || body === null) {
     throw new Error(typeof detail === 'string' ? detail : fallback)
@@ -81,12 +85,12 @@ export function fetchModels(query: string, signal: AbortSignal): Promise<Model[]
 
 export async function fetchPreview(id: number, signal: AbortSignal): Promise<ArrayBuffer> {
   const response = await fetch(`/api/models/${id}/preview`, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
     cache: 'no-store',
-  }).catch(() => { throw new Error('Could not load the stored STL.') })
+  }).catch(() => { throw new Error('Could not load the model preview.') })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(typeof body?.detail === 'string' ? body.detail : 'Could not load the stored STL.')
+    throw new Error(typeof body?.detail === 'string' ? body.detail : 'Could not load the model preview.')
   }
   return response.arrayBuffer()
 }
@@ -107,5 +111,5 @@ export function renameModel(id: number, filename: string): Promise<Model> {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename }),
-  }, 'Rename failed. Enter a valid STL filename and check your connection.')
+  }, 'Rename failed. Enter a valid model filename and check your connection.')
 }

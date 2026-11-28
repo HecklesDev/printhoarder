@@ -3,7 +3,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import Engine, create_engine, event
 
 from .config import PROJECT_ROOT, Settings
-from .stl import filename_key
+from .model_files import filename_key
 
 
 def catalog_engine(settings: Settings) -> Engine:

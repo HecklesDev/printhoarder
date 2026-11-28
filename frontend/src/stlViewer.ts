@@ -16,7 +16,7 @@ export function createStlViewer(canvas: HTMLCanvasElement, viewport: HTMLElement
   const span = Math.max(size.x, size.y, size.z)
   if (!Number.isFinite(span) || span <= 0) {
     geometry.dispose()
-    throw new Error('This STL has no geometry that can be displayed.')
+    throw new Error('This model has no geometry that can be displayed.')
   }
 
   // Center and scale the render copy without assigning units to the STL.

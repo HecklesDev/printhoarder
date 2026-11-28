@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 foundation runs locally and includes single-file STL import with exact duplicate detection, filename search, catalog rename, automatic STL thumbnails, an interactive STL preview, and a health API. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL and 3MF import with exact duplicate detection, filename search, catalog rename, automatic thumbnails, and an interactive 3D preview. The v0.1.0 release remains in development.
 
 ## Run with Docker Compose
 
@@ -60,18 +60,20 @@ npm run dev
 
 Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](http://127.0.0.1:8000/api/health). Windows is the initial development platform. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for the validation results.
 
-## Import and organize an STL
+## Import and organize a model
 
-1. In **Import**, choose one ASCII or binary `.stl` file up to 10 MiB, then select **Import STL**.
+1. In **Import**, choose one ASCII or binary `.stl` file or one `.3mf` archive up to 10 MiB, then select **Import model**.
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
-3. Select **Rename**, enter a new filename ending in `.stl`, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
+3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
 
 PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
 
-If you import an STL with identical bytes, PrintHoarder shows the existing entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. A different STL that uses a name already in the Library gets a filename-conflict message.
+If you import a model file with identical bytes, PrintHoarder shows the existing entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. A different model file that uses a name already in the Library gets a filename-conflict message.
 
-Thumbnails are generated locally as STL rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive STL preview uses WebGL 2. The thumbnails, search, and rename features are available without WebGL.
+Thumbnails are generated locally as STL and 3MF rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses WebGL 2. Thumbnails, search, and rename are available without WebGL.
+
+3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 96 MiB expanded archive data, 24 MiB of model XML, and 200,000 assembled triangles.
 
 ## Configure local paths
 
