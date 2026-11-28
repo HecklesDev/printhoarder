@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { fetchModels, renameModel, type Model } from './api'
+import { fetchModels, renameModel, supportsModelPreview, type Model } from './api'
 import { Panel } from './components'
 import { ModelPreview } from './ModelPreview'
 
@@ -117,14 +117,14 @@ export function Library() {
       {!loadError && !models && <p role="status">Loading catalog…</p>}
       {models?.length === 0 && (query
         ? <p role="status">No models match “{query}”.</p>
-        : <p role="status">Your library is empty. <a href="#import">Import an STL</a> to get started.</p>
+        : <p role="status">Your library is empty. <a href="#import">Import a model</a> to get started.</p>
       )}
       {!!models?.length && (
         <ul className="models">
           {models.map(model => (
             <li key={model.id}>
               <div className="model-summary">
-                {model.format.toLowerCase() === 'stl' && <ModelThumbnail id={model.id} />}
+                {supportsModelPreview(model.format) && <ModelThumbnail id={model.id} />}
                 <div className="model-info">
                   <strong>{model.current_filename}</strong>
                   {model.current_filename !== model.original_filename && (
@@ -133,7 +133,7 @@ export function Library() {
                   <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
                 </div>
               </div>
-              {model.format.toLowerCase() === 'stl' && (
+              {supportsModelPreview(model.format) && (
                 <div className="form-controls">
                   <button
                     className="secondary"

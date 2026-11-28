@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { DuplicateStlError, uploadModel } from './api'
+import { DuplicateModelError, uploadModel } from './api'
 import { Panel } from './components'
 
 export function Import({ ready }: { ready: boolean }) {
@@ -19,7 +19,7 @@ export function Import({ ready }: { ready: boolean }) {
       const imported = await uploadModel(file)
       setResult({ kind: 'imported', filename: imported.current_filename })
     } catch (failure) {
-      if (!(failure instanceof DuplicateStlError)) {
+      if (!(failure instanceof DuplicateModelError)) {
         setError(failure instanceof Error ? failure.message : 'Import failed.')
         return
       }
@@ -32,15 +32,15 @@ export function Import({ ready }: { ready: boolean }) {
   }
 
   return (
-    <Panel title="Import an STL">
-      <p>Choose one ASCII or binary STL up to 10 MiB. PrintHoarder stores a copy locally.</p>
+    <Panel title="Import a model">
+      <p>Choose one STL or 3MF file up to 10 MiB. PrintHoarder stores a copy locally.</p>
       <form onSubmit={submit}>
-        <label htmlFor="stl-file">STL file</label>
+        <label htmlFor="model-file">Model file</label>
         <div className="form-controls">
           <input
-            id="stl-file"
+            id="model-file"
             type="file"
-            accept=".stl"
+            accept=".stl,.3mf"
             disabled={busy}
             onChange={event => {
               setFile(event.target.files?.[0])
@@ -49,7 +49,7 @@ export function Import({ ready }: { ready: boolean }) {
             }}
           />
           <button className="action" disabled={!ready || !file || busy} type="submit">
-            {busy ? 'Importing…' : 'Import STL'}
+            {busy ? 'Importing…' : 'Import model'}
           </button>
         </div>
       </form>

@@ -18,3 +18,5 @@
 - Verified 14 backend tests, the frontend and Docker builds, and Library thumbnails in Edge with WebGL disabled.
 - Added exact STL duplicate detection by SHA-256. Import reports the existing entry's current name and keeps the existing copy, even when the incoming file uses a different name.
 - Verified 18 backend tests, the frontend and Docker builds, and the duplicate and filename-conflict messages in Edge.
+- Added single-file 3MF import with mesh thumbnails, interactive previews, exact duplicate detection, and catalog rename. The original archive and embedded slicer settings are preserved.
+- Verified 33 backend tests, the frontend and Docker builds, and the 3MF Library workflow in Edge using synthetic mesh packages. Confirmed the Docker volume preserved the imported archive and its slicer settings.

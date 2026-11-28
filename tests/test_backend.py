@@ -2,8 +2,9 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
-from struct import pack
+from struct import pack, unpack_from
 from urllib.parse import quote
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from alembic import command
 from alembic.config import Config
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from printhoarder.catalog import CatalogModel
 from printhoarder.config import Settings
 from printhoarder.main import create_app
+from printhoarder.three_mf import CORE, MODEL_RELATIONSHIP, PRODUCTION, RELATIONSHIPS
 
 ROOT = Path(__file__).resolve().parents[1]
 ASCII_STL = b"""solid triangle
@@ -31,6 +33,45 @@ endsolid triangle
 BINARY_STL = b"solid binary header".ljust(80, b"\0") + pack(
     "<I12fH", 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0x8000
 )
+MESH_OBJECT = """<object id="1" type="model"><mesh>
+  <vertices>
+    <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/>
+    <vertex x="0" y="3" z="0"/><vertex x="0" y="0" z="1"/>
+  </vertices>
+  <triangles>
+    <triangle v1="0" v2="2" v3="1"/><triangle v1="0" v2="1" v3="3"/>
+    <triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/>
+  </triangles>
+</mesh></object>"""
+SLICER_SETTINGS = b'{"layer_height":"0.20","sparse_infill_density":"15%"}'
+
+
+def three_mf_model(objects=MESH_OBJECT, build='<item objectid="1"/>', *, unit="millimeter", production=False):
+    extension = f' xmlns:p="{PRODUCTION}" requiredextensions="p"' if production else ""
+    return (
+        f'<model xmlns="{CORE[1:-1]}" unit="{unit}"{extension}>'
+        f"<resources>{objects}</resources><build>{build}</build></model>"
+    )
+
+
+def three_mf_package(model, extra=None, *, root="/3D/3dmodel.model", mode="Internal"):
+    data = BytesIO()
+    with ZipFile(data, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("[Content_Types].xml", (
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>'
+            '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Default Extension="config" ContentType="application/json"/></Types>'
+        ))
+        archive.writestr("_rels/.rels", (
+            f'<Relationships xmlns="{RELATIONSHIPS[1:-1]}"><Relationship Id="rel0" '
+            f'Type="{MODEL_RELATIONSHIP}" Target="{root}" TargetMode="{mode}"/></Relationships>'
+        ))
+        archive.writestr("3D/3dmodel.model", model)
+        archive.writestr("Metadata/project_settings.config", SLICER_SETTINGS)
+        for name, contents in (extra or {}).items():
+            archive.writestr(name, contents)
+    return data.getvalue()
 
 
 @pytest.fixture
@@ -213,7 +254,7 @@ def test_thumbnail_is_generated_and_reused_after_rename_and_restart(configured, 
         renamed = client.patch(model_url, json={"filename": "renamed.stl"})
         assert renamed.status_code == 200
 
-    def unexpected_render(_):
+    def unexpected_render(*_):
         pytest.fail("An existing thumbnail should be reused.")
 
     monkeypatch.setattr("printhoarder.thumbnails.render_thumbnail", unexpected_render)
@@ -367,3 +408,112 @@ def test_failed_storage_write_rolls_back(configured, monkeypatch):
         assert client.get("/api/models").json() == []
         assert list(settings.storage_dir.iterdir()) == []
         assert upload(client, "Retry.stl").status_code == 201
+
+
+def test_3mf_import_preview_thumbnail_and_original_slicer_settings(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    model = three_mf_model(
+        MESH_OBJECT + '<object id="2" type="model"><components>'
+        '<component objectid="1" transform="1 0 0 0 1 0 0 0 1 4 0 0"/>'
+        '</components></object>',
+        '<item objectid="2" transform="0 1 0 -1 0 0 0 0 1 1 2 3"/><item objectid="1"/>',
+        unit="centimeter",
+    )
+    source = three_mf_package(model)
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, "Assembly.3MF", source)
+        assert imported.status_code == 201, imported.text
+        record = imported.json()
+        assert record["format"] == "3mf" and record["size_bytes"] == len(source)
+        model_url = f"/api/models/{record['id']}"
+        assert client.patch(model_url, json={"filename": "Assembly.stl"}).status_code == 422
+        renamed = client.patch(model_url, json={"filename": "Fixture.3mf"})
+        assert renamed.status_code == 200
+        duplicate = upload(client, "Copy.3mf", source)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["code"] == "duplicate_3mf"
+        assert duplicate.json()["detail"]["existing"] == renamed.json()
+
+    with TestClient(create_app(settings)) as restarted:
+        models = restarted.get("/api/models", params={"q": "Fixture"}).json()
+        assert models == [renamed.json()]
+        image = restarted.get(f"{model_url}/thumbnail")
+        assert image.status_code == 200 and image.headers["content-type"] == "image/png"
+        with Image.open(BytesIO(image.content)) as thumbnail:
+            assert thumbnail.size == (192, 144)
+            assert thumbnail.getchannel("A").getbbox() is not None
+        preview = restarted.get(f"{model_url}/preview")
+        assert preview.status_code == 200 and preview.headers["content-type"] == "model/stl"
+        assert unpack_from("<I", preview.content, 80) == (8,)
+        assert unpack_from("<3f", preview.content, 84 + 12) == (10.0, 60.0, 30.0)
+        assert unpack_from("<3f", preview.content, 84 + 4 * 50 + 12) == (0.0, 0.0, 0.0)
+
+    stored, = settings.storage_dir.glob("*/original.3mf")
+    assert stored.read_bytes() == source
+    with ZipFile(stored) as archive:
+        assert archive.read("Metadata/project_settings.config") == SLICER_SETTINGS
+
+
+def test_3mf_production_build_resolves_external_model_parts(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    root = three_mf_model(
+        '<object id="2" type="model"><components>'
+        '<component objectid="1" p:path="/3D/Objects/Part%20A.model" transform="1 0 0 0 1 0 0 0 1 11 0 0"/>'
+        '</components></object>',
+        '<item objectid="2"/><item objectid="1" p:path="/3D/Objects/Part%20A.model"/>',
+        production=True,
+    )
+    source = three_mf_package(root, {"3D/Objects/Part A.model": three_mf_model(build="")})
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, "Production.3mf", source)
+        assert imported.status_code == 201, imported.text
+        model_url = f"/api/models/{imported.json()['id']}"
+        preview = client.get(f"{model_url}/preview")
+        assert preview.status_code == 200
+        assert unpack_from("<I", preview.content, 80) == (8,)
+        assert unpack_from("<3f", preview.content, 84 + 12) == (11.0, 0.0, 0.0)
+        assert client.get(f"{model_url}/thumbnail").status_code == 200
+
+
+@pytest.mark.parametrize(("archive", "error"), [
+    (b"malformed archive", "safe 3MF archive"),
+    (three_mf_package(three_mf_model(), {"../outside.config": b"synthetic"}), "unsafe part path"),
+    (three_mf_package(three_mf_model(), root="https://example.invalid/model", mode="External"), "internal root"),
+    (three_mf_package('<!DOCTYPE model [<!ENTITY test "synthetic">]>' + three_mf_model()), "safe 3MF archive"),
+    (three_mf_package('<?xml version="1.0" encoding="unknown"?>' + three_mf_model()), "safe 3MF archive"),
+    (three_mf_package(three_mf_model(build='<item objectid="99"/>')), "missing object"),
+    (three_mf_package(three_mf_model(MESH_OBJECT.replace('v3="1"', 'v3="99"'))), "missing vertex"),
+    (three_mf_package(three_mf_model(
+        '<object id="1"><components><component objectid="1"/></components></object>'
+    )), "cycle"),
+    (three_mf_package(three_mf_model().replace('unit="millimeter"', 'requiredextensions="unknown"')),
+     "unsupported extension"),
+])
+def test_invalid_3mf_leaves_no_files(configured, archive, error):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "Invalid.3mf", archive)
+        assert response.status_code == 422
+        assert error in response.json()["detail"]
+        assert client.get("/api/models").json() == []
+        assert list(settings.storage_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(("constant", "limit", "error"), [
+    ("MAX_ENTRIES", 2, "package entry limit"),
+    ("MAX_EXPANDED_BYTES", 32, "expanded 3MF archive"),
+    ("MAX_XML_BYTES", 300, "expanded 3MF model XML"),
+    ("MAX_TRIANGLES", 3, "exceeds 200,000 triangles"),
+])
+def test_3mf_package_limits(configured, monkeypatch, constant, limit, error):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    monkeypatch.setattr(f"printhoarder.three_mf.{constant}", limit)
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "Limited.3mf", three_mf_package(three_mf_model()))
+        assert response.status_code == 422
+        assert error in response.json()["detail"]
+        assert list(settings.storage_dir.iterdir()) == []

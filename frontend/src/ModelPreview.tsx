@@ -52,7 +52,7 @@ export function ModelPreview({ model, onClose }: { model: Model; onClose: () => 
         viewerRef.current = createStlViewer(canvas, viewport, bytes)
         setStatus('ready')
       } catch (failure) {
-        reportError(failure instanceof Error ? failure.message : 'Could not display this STL.')
+        reportError(failure instanceof Error ? failure.message : 'Could not display this model.')
       }
     }
 

@@ -13,16 +13,16 @@ from . import __version__
 from .config import Settings
 from .database import catalog_engine, check_schema
 from .library import (
-    DuplicateStl,
+    DuplicateModel,
     ModelNotFound,
     ModelRecord,
     NameCollision,
     import_model,
     list_models,
-    read_verified_stl,
+    read_verified_model,
     rename_model,
 )
-from .stl import MAX_UPLOAD_BYTES, validate_filename
+from .model_files import MAX_UPLOAD_BYTES, preview_mesh, validate_filename
 from .thumbnails import get_thumbnail
 
 logger = logging.getLogger("uvicorn.error")
@@ -39,7 +39,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     storage_dir = settings.storage_dir
     assert storage_dir is not None
     thumbnail_cache = settings.data_dir / "thumbnails"
-    thumbnail_slots = Semaphore(2)
+    model_slots = Semaphore(2)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -88,18 +88,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
 
-    def stored_stl(model_id: int) -> bytes:
+    def stored_model(model_id: int) -> tuple[str, bytes]:
         try:
-            return read_verified_stl(engine, storage_dir, model_id)
+            return read_verified_model(engine, storage_dir, model_id)
         except ModelNotFound:
             raise HTTPException(404, "Model not found.") from None
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
-            raise HTTPException(404, "The stored STL is unavailable.") from None
+            raise HTTPException(404, "The stored model file is unavailable.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         except (OSError, SQLAlchemyError):
-            logger.error("Stored STL read failed")
-            raise HTTPException(503, "Could not read the stored STL.") from None
+            logger.error("Stored model read failed")
+            raise HTTPException(503, "Could not read the stored model.") from None
+
+    def model_preview(model_id: int) -> bytes:
+        model_format, data = stored_model(model_id)
+        return preview_mesh(data, model_format)
 
     @app.get(
         "/api/models/{model_id}/preview",
@@ -107,11 +111,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response_class=Response,
         responses={200: {"content": {"model/stl": {"schema": {"type": "string", "format": "binary"}}}}},
     )
-    def preview(model_id: int) -> Response:
-        return Response(stored_stl(model_id), media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
+    async def preview(model_id: int) -> Response:
+        async with model_slots:
+            try:
+                mesh = await run_in_threadpool(model_preview, model_id)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+        return Response(mesh, media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
 
     def model_thumbnail(model_id: int) -> bytes:
-        return get_thumbnail(stored_stl(model_id), thumbnail_cache)
+        model_format, data = stored_model(model_id)
+        return get_thumbnail(data, thumbnail_cache, model_format)
 
     @app.get(
         "/api/models/{model_id}/thumbnail",
@@ -120,14 +130,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}},
     )
     async def thumbnail(model_id: int) -> Response:
-        async with thumbnail_slots:
+        async with model_slots:
             try:
                 png = await run_in_threadpool(model_thumbnail, model_id)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
             except OSError:
-                logger.error("STL thumbnail render failed")
-                raise HTTPException(503, "Could not render the STL thumbnail.") from None
+                logger.error("Model thumbnail render failed")
+                raise HTTPException(503, "Could not render the model thumbnail.") from None
         return Response(png, media_type="image/png", headers=MODEL_MEDIA_HEADERS)
 
     @app.post(
@@ -141,34 +151,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> ModelRecord:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/octet-stream":
-            raise HTTPException(415, "Send one STL file as application/octet-stream.")
+            raise HTTPException(415, "Send one STL or 3MF file as application/octet-stream.")
         try:
             filename = unquote(x_filename, errors="strict")
-            validate_filename(filename)
+            model_format = validate_filename(filename)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
         data = bytearray()
         async for chunk in request.stream():
             if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "The STL file exceeds the 10 MiB limit.")
+                raise HTTPException(413, "The model file exceeds the 10 MiB limit.")
             data.extend(chunk)
 
         try:
-            return await run_in_threadpool(import_model, engine, storage_dir, filename, data)
+            async with model_slots:
+                return await run_in_threadpool(import_model, engine, storage_dir, filename, model_format, data)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
-        except DuplicateStl as exc:
+        except DuplicateModel as exc:
             raise HTTPException(409, {
-                "code": "duplicate_stl",
-                "message": str(exc),
+                "code": f"duplicate_{model_format}",
+                "message": f"This {model_format.upper()} is already in your library.",
                 "existing": exc.existing.model_dump(),
             }) from None
         except NameCollision as exc:
             raise HTTPException(409, str(exc)) from None
         except (OSError, SQLAlchemyError):
-            logger.error("STL import failed")
-            raise HTTPException(503, "Could not save the STL. Check catalog and storage access.") from None
+            logger.error("Model import failed")
+            raise HTTPException(503, "Could not save the model. Check catalog and storage access.") from None
 
     @app.patch("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
     def rename(model_id: int, change: RenameRequest) -> ModelRecord:

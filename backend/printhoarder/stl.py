@@ -1,49 +1,18 @@
-"""Filename validation and triangle decoding for STL files."""
+"""Triangle decoding for STL files."""
 
 from collections.abc import Iterator
 from io import BytesIO
 from math import isfinite
 import re
 from struct import Struct
-from unicodedata import normalize
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 TRIANGLE_COUNT = Struct("<I")
 TRIANGLE = Struct("<12fH")
 DECIMAL = re.compile(rb"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 INVALID_STL = "The file is not a supported ASCII or binary STL."
-RESERVED_NAMES = {
-    "con", "prn", "aux", "nul",
-    *(f"{prefix}{digit}" for prefix in ("com", "lpt") for digit in "0123456789¹²³"),
-}
 
 type Point = tuple[float, float, float]
 type Triangle = tuple[Point, Point, Point]
-
-
-def filename_key(filename: str) -> str:
-    return normalize("NFC", normalize("NFC", filename).casefold())
-
-
-def validate_filename(filename: str) -> None:
-    if not filename.casefold().endswith(".stl") or not filename[:-4].strip():
-        raise ValueError("Enter a filename ending in .stl.")
-    try:
-        encoded = filename.encode("utf-8")
-    except UnicodeEncodeError:
-        raise ValueError("Enter a valid Unicode filename.") from None
-    if (
-        len(encoded) > 255
-        or filename != filename.strip()
-        or any(char in '<>:"/\\|?*' or ord(char) < 32 or ord(char) == 127 for char in filename)
-        or filename.split(".", 1)[0].rstrip().casefold() in RESERVED_NAMES
-    ):
-        raise ValueError("Use a portable filename with no path, reserved characters, or device name.")
-
-
-def validate_stl(data: bytearray) -> None:
-    for _ in stl_triangles(data):
-        pass
 
 
 def stl_triangles(data: bytes | bytearray) -> Iterator[Triangle]:

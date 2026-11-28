@@ -3,10 +3,10 @@
 Last updated: 2026-11-28
 
 ## Current milestone: v0.1.0 foundation
-Automatic STL thumbnails are merged into `development` at `084b6b9`. Exact STL duplicate detection is on `feature/stl-duplicates` in the `feat: detect exact STL duplicates on import` commit.
+Exact STL duplicate detection is merged into `development` at `f7b8a38`. 3MF import, thumbnails, and interactive previews are implemented locally on `feature/3mf-import` from that merge.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
-- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and an interactive 3D preview. Review Queue is a placeholder.
+- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL or a supported 3MF archive up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
 - The development setup runs natively on Windows with loopback services. No Docker or WSL is required.
 
 ## Verification
@@ -48,10 +48,16 @@ Automatic STL thumbnails are merged into `development` at `084b6b9`. Exact STL d
 - `python -m pytest --basetemp data/stl-duplicate-pytest` passed 18 tests on Windows. Tests covered ASCII and binary duplicate detection across rename and restart, simultaneous imports, filename conflicts with different bytes, and preservation of existing duplicate records.
 - The frontend production build passed and Docker Desktop rebuilt the existing preview stack with its catalog and model volumes. Edge verified the duplicate notice for the same filename and a different filename, the current Library name after rename, and the separate filename-conflict message. The test found one catalog record and confirmed that the stored STL still matched the imported bytes.
 
+## 3MF verification
+
+- `python -m pytest --basetemp data/3mf-commit-pytest` passed 33 tests on Windows. Added coverage for core meshes, placed assemblies, units, Production references, geometry thumbnails and previews, exact archive and slicer settings preservation, rename, duplicates, package limits, and malformed or unsafe files.
+- The frontend production build passed. Docker Desktop rebuilt and replaced the existing container with its catalog and model volumes, leaving one PrintHoarder container. Edge verified 3MF import, thumbnail display, rotation in the interactive preview, duplicate and malformed-file messages, and continued STL thumbnail availability. The stored archive's SHA-256 and its embedded slicer settings matched the uploaded fixture.
+- 3MF previews show geometry in a uniform color. Testing used synthetic archives. The import limits include 10 MiB uploaded, 96 MiB expanded, 24 MiB parsed XML, and 200,000 assembled triangles. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
+
 ## Next session
-1. Review exact STL duplicate detection on `feature/stl-duplicates`.
+1. Push `feature/3mf-import` and review it for merge into `development`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Expand within v0.1 scope to additional formats, recovery, and metadata.
+3. Expand within v0.1 scope to OBJ, recovery, and metadata.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.

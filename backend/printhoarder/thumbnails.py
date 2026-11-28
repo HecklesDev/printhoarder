@@ -1,4 +1,4 @@
-"""Generate a small, local orthographic render of a verified STL."""
+"""Generate a small, local orthographic render of a verified model."""
 
 from array import array
 from hashlib import sha256
@@ -10,7 +10,8 @@ from tempfile import NamedTemporaryFile
 
 from PIL import Image, ImageDraw
 
-from .stl import Point, stl_triangles
+from .model_files import model_triangles
+from .stl import Point
 
 WIDTH, HEIGHT = 192, 144
 PADDING = 12
@@ -51,14 +52,14 @@ def _shade(a: Point, b: Point, c: Point) -> int | None:
     return round(255 * min(1, light))
 
 
-def render_thumbnail(data: bytes) -> bytes:
+def render_thumbnail(data: bytes, model_format: str) -> bytes:
     # Keep projected faces in compact arrays for binary STLs near the upload limit.
     coordinates = array("d")
     depths = array("d")
     shades = bytearray()
     left, bottom = float("inf"), float("inf")
     right, top = -left, -bottom
-    for triangle in stl_triangles(data):
+    for triangle in model_triangles(data, model_format):
         a, b, c = (_project(point) for point in triangle)
         if not all(map(isfinite, (*a, *b, *c))):
             raise ValueError("The model coordinates exceed the thumbnail renderer's range.")
@@ -77,7 +78,7 @@ def render_thumbnail(data: bytes) -> bytes:
     span_x, span_y = right - left, top - bottom
     span = max(span_x, span_y)
     if not depths or not isfinite(span) or span <= 0:
-        raise ValueError("This STL has no geometry that can be displayed in a thumbnail.")
+        raise ValueError("This model has no geometry that can be displayed in a thumbnail.")
 
     fraction_x, fraction_y = span_x / span, span_y / span
     size = 1 / max(fraction_x / (WIDTH - 2 * PADDING), fraction_y / (HEIGHT - 2 * PADDING))
@@ -108,7 +109,7 @@ def render_thumbnail(data: bytes) -> bytes:
         return output.getvalue()
 
 
-def get_thumbnail(data: bytes, cache_dir: Path) -> bytes:
+def get_thumbnail(data: bytes, cache_dir: Path, model_format: str) -> bytes:
     path = cache_dir / CACHE_VERSION / f"{sha256(data).hexdigest()}.png"
     try:
         with path.open("rb") as cached:
@@ -118,7 +119,7 @@ def get_thumbnail(data: bytes, cache_dir: Path) -> bytes:
     except OSError:
         pass
 
-    png = render_thumbnail(data)
+    png = render_thumbnail(data, model_format)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = None
@@ -131,5 +132,5 @@ def get_thumbnail(data: bytes, cache_dir: Path) -> bytes:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
     except OSError:
-        logger.warning("Could not cache an STL thumbnail.")
+        logger.warning("Could not cache a model thumbnail.")
     return png
