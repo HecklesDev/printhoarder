@@ -1,5 +1,23 @@
 import { useEffect, useState } from 'react'
 
+export const originalLibrary = 'original'
+export const activeLibrary = new URLSearchParams(window.location.search).get('library') ?? originalLibrary
+
+export function libraryUrl(path: string): string {
+  if (activeLibrary === originalLibrary) return path
+  const url = new URL(path, window.location.origin)
+  url.searchParams.set('library', activeLibrary)
+  return url.pathname + url.search
+}
+
+export function openLibrary(id: string) {
+  const url = new URL(window.location.href)
+  if (id === originalLibrary) url.searchParams.delete('library')
+  else url.searchParams.set('library', id)
+  url.hash = 'library'
+  window.location.assign(url)
+}
+
 export type Connection =
   | { state: 'checking' | 'offline' }
   | { state: 'connected' | 'degraded'; version: string }
@@ -24,6 +42,11 @@ export interface MeshDetails {
   unit: 'mm' | null
 }
 
+export interface LibraryChoice {
+  id: string
+  created_at: string | null
+}
+
 export function supportsModelPreview(format: string): boolean {
   return ['stl', '3mf', 'obj'].includes(format.toLowerCase())
 }
@@ -46,7 +69,7 @@ export function useConnection(): Connection {
 
     async function check() {
       try {
-        const response = await fetch('/api/health', {
+        const response = await fetch(libraryUrl('/api/health'), {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
           cache: 'no-store',
         })
@@ -77,7 +100,7 @@ export function useConnection(): Connection {
 }
 
 async function requestJson<T>(path: string, options: RequestInit, fallback: string): Promise<T> {
-  const response = await fetch(path, options).catch(() => { throw new Error(fallback) })
+  const response = await fetch(libraryUrl(path), options).catch(() => { throw new Error(fallback) })
   const body = await response.json().catch(() => null)
   const detail = body?.detail
   if (response.status === 409 && ['duplicate_stl', 'duplicate_3mf', 'duplicate_obj'].includes(detail?.code) &&
@@ -97,7 +120,7 @@ export function fetchModels(query: string, signal: AbortSignal, deleted = false)
 }
 
 export async function fetchPreview(id: number, signal: AbortSignal): Promise<ArrayBuffer> {
-  const response = await fetch(`/api/models/${id}/preview`, {
+  const response = await fetch(libraryUrl(`/api/models/${id}/preview`), {
     signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
     cache: 'no-store',
   }).catch(() => { throw new Error('Could not load the model preview.') })
@@ -160,4 +183,23 @@ export function purgeModels(ids: number[]): Promise<PurgeResult> {
     body: JSON.stringify({ ids }),
     signal: AbortSignal.timeout(60000),
   }, 'Could not confirm permanent deletion. Check your connection and retry the selection.')
+}
+
+export function fetchLibraries(signal: AbortSignal): Promise<{ libraries: LibraryChoice[]; max_backup_bytes: number }> {
+  return requestJson('/api/libraries', { signal, cache: 'no-store' }, 'Could not load the available libraries.')
+}
+
+export function prepareBackup(): Promise<{ download_url: string }> {
+  return requestJson('/api/backup/prepare', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+  }, 'Could not prepare the backup. Check your connection and try again.')
+}
+
+export function restoreLibrary(file: File): Promise<{ id: string }> {
+  return requestJson('/api/backup/restore', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip' },
+    body: file,
+  }, 'Could not restore the backup. Check your connection and try again.')
 }

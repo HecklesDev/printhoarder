@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  deleteModel, fetchModels, purgeModels, renameModel, restoreModel, supportsModelPreview,
+  deleteModel, fetchModels, libraryUrl, purgeModels, renameModel, restoreModel, supportsModelPreview,
   type Model, type PurgeResult,
 } from './api'
 import { Panel } from './components'
@@ -14,7 +14,7 @@ function ModelThumbnail({ id }: { id: number }) {
     <div className="model-thumbnail">
       {failed ? <span>Thumbnail unavailable</span> : (
         <img
-          src={`/api/models/${id}/thumbnail`}
+          src={libraryUrl(`/api/models/${id}/thumbnail`)}
           alt=""
           width={192}
           height={144}

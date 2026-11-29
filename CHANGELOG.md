@@ -34,3 +34,5 @@
 - Streamed 3MF model XML and raised its expansion and mesh limits. A synthetic multicolor model above the old 24 MiB XML limit imported with its original bytes intact.
 - Added local backup, verification, and restore commands for the catalog and original files. Restore creates a separate library directory. Documented opening it from the existing Compose project.
 - Verified 57 backend tests on Windows and Linux, including larger 3MF geometry, backup integrity checks, and restoration of catalog states.
+- Added **Download backup** and **Restore backup** in Settings. A verified ZIP opens as a separate recovered library, and Settings can switch between libraries. Browser backups support archives under 2 GiB. The directory-based commands remain available for larger libraries.
+- Verified 61 backend tests, the frontend production build, and download, invalid archive feedback, recovery, and library switching in Edge. The Settings feature is ready for review on `codex/settings-backup-restore` before Docker Desktop deployment.

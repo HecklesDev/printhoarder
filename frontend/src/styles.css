@@ -73,6 +73,9 @@
   .version { color: var(--muted); }
   .panel { padding: clamp(1rem, 3vw, 1.75rem); background: var(--surface); border: 1px solid var(--border); border-radius: .8rem; }
   .panel p { margin: .55rem 0 0; color: var(--muted); }
+  .settings-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .backup-download { margin-top: .75rem; }
+  .library-context { margin: .25rem 0 0; color: var(--muted); font-size: .85rem; }
   .action, .secondary { display: inline-block; padding: .55rem .8rem; border: 1px solid transparent; border-radius: .4rem; text-decoration: none; font: inherit; font-weight: 700; cursor: pointer; }
   .action { background: var(--accent); color: var(--on-accent); }
   a.action { margin-top: 1.15rem; }

@@ -1,15 +1,18 @@
 from asyncio import Semaphore
 from contextlib import asynccontextmanager
 import logging
-from typing import Annotated
+from pathlib import Path
+from typing import Annotated, NamedTuple
 from urllib.parse import unquote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__
+from .backup_web import ORIGINAL, install_backup_routes, library_settings
 from .config import Settings
 from .database import catalog_engine, check_schema
 from .library import (
@@ -41,12 +44,18 @@ class PurgeRequest(BaseModel):
     ids: list[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(min_length=1, max_length=100)
 
 
+class LibraryContext(NamedTuple):
+    engine: Engine
+    storage_dir: Path
+    thumbnail_cache: Path
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     engine = catalog_engine(settings)
     storage_dir = settings.storage_dir
     assert storage_dir is not None
-    thumbnail_cache = settings.data_dir / "thumbnails"
+    original = LibraryContext(engine, storage_dir, settings.data_dir / "thumbnails")
     model_slots = Semaphore(2)
 
     @asynccontextmanager
@@ -66,20 +75,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
     )
 
-    def catalog_ready() -> bool:
+    def select_library(library: Annotated[str, Query(max_length=32)] = ORIGINAL):
+        if library == ORIGINAL:
+            yield original
+            return
+        selected = library_settings(settings, library)
+        selected_engine = catalog_engine(selected)
+        assert selected.storage_dir is not None
         try:
-            return check_schema(engine)
+            yield LibraryContext(selected_engine, selected.storage_dir, selected.data_dir / "thumbnails")
+        finally:
+            selected_engine.dispose()
+
+    LibrarySelection = Annotated[LibraryContext, Depends(select_library)]
+
+    def catalog_ready(ctx: LibraryContext) -> bool:
+        try:
+            return check_schema(ctx.engine)
         except SQLAlchemyError:
             return False
 
-    def require_catalog() -> None:
-        if not catalog_ready():
+    def require_catalog(ctx: LibrarySelection) -> LibraryContext:
+        if not catalog_ready(ctx):
             raise HTTPException(503, "Catalog unavailable. Check the database and migrations.")
+        return ctx
+
+    ReadyLibrary = Annotated[LibraryContext, Depends(require_catalog)]
 
     @app.get("/api/health")
-    def health(response: Response) -> dict[str, str]:
+    def health(response: Response, ctx: LibrarySelection) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
-        if not catalog_ready():
+        if not catalog_ready(ctx):
             response.status_code = 503
             return {"status": "degraded", "version": __version__}
         return {"status": "ok", "version": __version__}
@@ -93,17 +119,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return {"max_upload_bytes": settings.max_upload_bytes}
 
-    @app.get("/api/models", dependencies=[Depends(require_catalog)])
-    def models(q: Annotated[str, Query(max_length=255)] = "", deleted: bool = False) -> list[ModelRecord]:
+    @app.get("/api/models")
+    def models(ctx: ReadyLibrary, q: Annotated[str, Query(max_length=255)] = "", deleted: bool = False) -> list[ModelRecord]:
         try:
-            return list_models(engine, q.strip(), deleted=deleted)
+            return list_models(ctx.engine, q.strip(), deleted=deleted)
         except SQLAlchemyError:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
 
-    def stored_model(model_id: int) -> tuple[str, bytes]:
+    def stored_model(ctx: LibraryContext, model_id: int) -> tuple[str, bytes]:
         try:
-            return read_verified_model(engine, storage_dir, model_id)
+            return read_verified_model(ctx.engine, ctx.storage_dir, model_id)
         except ModelNotFound:
             raise HTTPException(404, "Model not found.") from None
         except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
@@ -114,51 +140,49 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Stored model read failed")
             raise HTTPException(503, "Could not read the stored model.") from None
 
-    def model_preview(model_id: int) -> bytes:
-        model_format, data = stored_model(model_id)
+    def model_preview(ctx: LibraryContext, model_id: int) -> bytes:
+        model_format, data = stored_model(ctx, model_id)
         return preview_mesh(data, model_format)
 
     @app.get(
         "/api/models/{model_id}/preview",
-        dependencies=[Depends(require_catalog)],
         response_class=Response,
         responses={200: {"content": {"model/stl": {"schema": {"type": "string", "format": "binary"}}}}},
     )
-    async def preview(model_id: int) -> Response:
+    async def preview(model_id: int, ctx: ReadyLibrary) -> Response:
         async with model_slots:
             try:
-                mesh = await run_in_threadpool(model_preview, model_id)
+                mesh = await run_in_threadpool(model_preview, ctx, model_id)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
         return Response(mesh, media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
 
-    def model_details(model_id: int) -> MeshDetails:
-        model_format, data = stored_model(model_id)
+    def model_details(ctx: LibraryContext, model_id: int) -> MeshDetails:
+        model_format, data = stored_model(ctx, model_id)
         return measure_mesh(data, model_format)
 
-    @app.get("/api/models/{model_id}/details", dependencies=[Depends(require_catalog)])
-    async def details(model_id: int, response: Response) -> MeshDetails:
+    @app.get("/api/models/{model_id}/details")
+    async def details(model_id: int, response: Response, ctx: ReadyLibrary) -> MeshDetails:
         response.headers["Cache-Control"] = "no-store"
         async with model_slots:
             try:
-                return await run_in_threadpool(model_details, model_id)
+                return await run_in_threadpool(model_details, ctx, model_id)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
 
-    def model_thumbnail(model_id: int) -> bytes:
-        model_format, data = stored_model(model_id)
-        return get_thumbnail(data, thumbnail_cache, model_format)
+    def model_thumbnail(ctx: LibraryContext, model_id: int) -> bytes:
+        model_format, data = stored_model(ctx, model_id)
+        return get_thumbnail(data, ctx.thumbnail_cache, model_format)
 
     @app.get(
         "/api/models/{model_id}/thumbnail",
-        dependencies=[Depends(require_catalog)],
         response_class=Response,
         responses={200: {"content": {"image/png": {"schema": {"type": "string", "format": "binary"}}}}},
     )
-    async def thumbnail(model_id: int) -> Response:
+    async def thumbnail(model_id: int, ctx: ReadyLibrary) -> Response:
         async with model_slots:
             try:
-                png = await run_in_threadpool(model_thumbnail, model_id)
+                png = await run_in_threadpool(model_thumbnail, ctx, model_id)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
             except OSError:
@@ -169,11 +193,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post(
         "/api/models",
         status_code=201,
-        dependencies=[Depends(require_catalog)],
         responses={409: {"description": "An exact duplicate or a filename conflict."}},
     )
     async def upload(
-        request: Request, x_filename: Annotated[str, Header(max_length=765)]
+        request: Request, x_filename: Annotated[str, Header(max_length=765)], ctx: ReadyLibrary
     ) -> ModelRecord:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/octet-stream":
@@ -198,7 +221,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     if len(data) + len(chunk) > limit:
                         raise HTTPException(413, too_large)
                     data.extend(chunk)
-                return await run_in_threadpool(import_model, engine, storage_dir, filename, model_format, data)
+                return await run_in_threadpool(import_model, ctx.engine, ctx.storage_dir, filename, model_format, data)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         except DuplicateModel as exc:
@@ -213,10 +236,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Model import failed")
             raise HTTPException(503, "Could not save the model. Check catalog and storage access.") from None
 
-    @app.patch("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
-    def rename(model_id: int, change: RenameRequest) -> ModelRecord:
+    @app.patch("/api/models/{model_id}")
+    def rename(model_id: int, change: RenameRequest, ctx: ReadyLibrary) -> ModelRecord:
         try:
-            return rename_model(engine, model_id, change.filename)
+            return rename_model(ctx.engine, model_id, change.filename)
         except ModelNotFound:
             raise HTTPException(404, "Model not found.") from None
         except NameCollision as exc:
@@ -227,9 +250,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Catalog rename failed")
             raise HTTPException(503, "Could not update the catalog.") from None
 
-    def update_deleted_state(model_id: int, *, deleted: bool) -> ModelRecord:
+    def update_deleted_state(ctx: LibraryContext, model_id: int, *, deleted: bool) -> ModelRecord:
         try:
-            return set_model_deleted(engine, model_id, deleted=deleted)
+            return set_model_deleted(ctx.engine, model_id, deleted=deleted)
         except ModelNotFound:
             raise HTTPException(404, "Model not found.") from None
         except NameCollision:
@@ -240,25 +263,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Catalog deletion state update failed")
             raise HTTPException(503, "Could not update the catalog.") from None
 
-    @app.delete("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
-    def delete(model_id: int) -> ModelRecord:
-        return update_deleted_state(model_id, deleted=True)
+    @app.delete("/api/models/{model_id}")
+    def delete(model_id: int, ctx: ReadyLibrary) -> ModelRecord:
+        return update_deleted_state(ctx, model_id, deleted=True)
 
-    @app.post("/api/models/purge", dependencies=[Depends(require_catalog)])
-    def purge(request: Request, selection: PurgeRequest) -> PurgeResult:
+    @app.post("/api/models/purge")
+    def purge(request: Request, selection: PurgeRequest, ctx: ReadyLibrary) -> PurgeResult:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/json":
             raise HTTPException(415, "Send the selection as application/json.")
         try:
-            return purge_models(engine, storage_dir, thumbnail_cache, selection.ids)
+            return purge_models(ctx.engine, ctx.storage_dir, ctx.thumbnail_cache, selection.ids)
         except ActiveModelSelected:
             raise HTTPException(409, "Only models in Recently deleted can be permanently deleted.") from None
         except SQLAlchemyError:
             logger.error("Could not start permanent deletion.")
             raise HTTPException(503, "Could not update the catalog.") from None
 
-    @app.post("/api/models/{model_id}/restore", dependencies=[Depends(require_catalog)])
-    def restore(model_id: int) -> ModelRecord:
-        return update_deleted_state(model_id, deleted=False)
+    @app.post("/api/models/{model_id}/restore")
+    def restore(model_id: int, ctx: ReadyLibrary) -> ModelRecord:
+        return update_deleted_state(ctx, model_id, deleted=False)
 
+    install_backup_routes(app, settings)
     return app
