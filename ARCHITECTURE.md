@@ -10,12 +10,13 @@ The local foundation includes STL and 3MF import and Library workflows. The broa
 - React uses hash-based navigation and browser-local theme preferences. Vite development and preview proxy same-origin API calls to the loopback backend. The browser polls health and distinguishes a reachable API with an unavailable catalog from a failed connection.
 - Python 3.13 uses pinned runtime and test requirement files. The npm lockfile pins React, TypeScript, Vite and their transitive dependencies. Build and runtime use local assets and system fonts.
 
-## Model import, duplicate detection, and catalog rename
+## Model import and catalog actions
 
 - `POST /api/models` accepts one STL or 3MF file as `application/octet-stream` with a UTF-8 percent-encoded filename in `X-Filename`. The app limits the buffered request body to 10 MiB and validates mesh geometry before writing.
-- `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 results, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates the catalog name. Migration `0002_current_filename` lets existing rows continue to show their original names.
-- An immediate SQLite transaction serializes the indexed SHA-256 lookup, filename check, and write. A matching hash returns HTTP 409 with `detail.code` set to `duplicate_stl` or `duplicate_3mf` and the existing catalog record in `detail.existing`. The API selects the lowest matching catalog ID if the library already contains several exact copies. Existing catalog entries and stored files are preserved.
+- `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 active models, newest first. With `deleted=true`, it returns recently deleted models in deletion order, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates an active catalog entry. Migration `0002_current_filename` lets existing rows continue to show their original names.
+- An immediate SQLite transaction serializes the indexed SHA-256 lookup, filename check, and write. A hash matching an active model returns HTTP 409 with `detail.code` set to `duplicate_stl` or `duplicate_3mf` and the existing catalog record in `detail.existing`. The API selects the lowest matching catalog ID if the Library contains several exact copies. Existing catalog entries and stored files are preserved.
 - A new import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
+- `DELETE /api/models/{id}` sets the nullable `deleted_at` column added by migration `0003_deleted_at`. `POST /api/models/{id}/restore` clears it after checking for an active filename collision. Both operations are safe to retry. Deleted models retain the original file and catalog ID. They are available through the deleted-model listing, and their thumbnail and preview routes return HTTP 404 until restored.
 
 ## 3MF archive handling
 

@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 foundation runs locally and includes single-file STL and 3MF import with exact duplicate detection, filename search, catalog rename, automatic thumbnails, and an interactive 3D preview. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL and 3MF import with exact duplicate detection, filename search, catalog rename, recoverable deletion, automatic thumbnails, and an interactive 3D preview. The v0.1.0 release remains in development.
 
 ## Run with Docker Compose
 
@@ -66,10 +66,11 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
+5. Select **Delete** and confirm to move a model to **Recently deleted**. Select **Restore** there to return it to the Library. PrintHoarder keeps the original file, so deleted models still use disk space.
 
 PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
 
-If you import a model file with identical bytes, PrintHoarder shows the existing entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. A different model file that uses a name already in the Library gets a filename-conflict message.
+If you import a model file with bytes identical to an active Library entry, PrintHoarder shows that entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. Names can be reused after deletion. If an active entry uses a deleted model's name, free the name before restoring the deleted entry.
 
 Thumbnails are generated locally as STL and 3MF rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses WebGL 2. Thumbnails, search, and rename are available without WebGL.
 

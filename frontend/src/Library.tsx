@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { fetchModels, renameModel, supportsModelPreview, type Model } from './api'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { fetchModels, renameModel, restoreModel, supportsModelPreview, type Model } from './api'
 import { Panel } from './components'
+import { DeleteModelDialog } from './DeleteModelDialog'
 import { ModelPreview } from './ModelPreview'
 
 function ModelThumbnail({ id }: { id: number }) {
@@ -34,21 +35,65 @@ export function Library() {
   const [renameError, setRenameError] = useState('')
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState<Model>()
+  const [deleting, setDeleting] = useState<Model>()
+  const [showDeleted, setShowDeleted] = useState(false)
+  const [restoring, setRestoring] = useState<number>()
+  const [restoreError, setRestoreError] = useState('')
+  const searchRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     const controller = new AbortController()
     setModels(undefined)
     setLoadError('')
-    void fetchModels(query, controller.signal).then(setModels).catch(error => {
-      if (!controller.signal.aborted) setLoadError(error.message)
-    })
+    void fetchModels(query, controller.signal, showDeleted)
+      .then(records => {
+        if (!controller.signal.aborted) setModels(records)
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) setLoadError(error.message)
+      })
     return () => controller.abort()
-  }, [query, refresh])
+  }, [query, refresh, showDeleted])
 
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setQuery(searchInput.trim())
     setRefresh(value => value + 1)
+  }
+
+  function toggleDeleted() {
+    setModels(undefined)
+    setLoadError('')
+    setShowDeleted(value => !value)
+    setEditing(undefined)
+    setRenameError('')
+    setRestoreError('')
+    setMessage('')
+  }
+
+  function modelDeleted(model: Model) {
+    setDeleting(undefined)
+    if (editing?.id === model.id) setEditing(undefined)
+    setMessage(`Moved ${model.current_filename} to Recently deleted.`)
+    setRefresh(value => value + 1)
+    searchRef.current?.focus()
+  }
+
+  async function restore(model: Model) {
+    if (restoring !== undefined) return
+    setRestoring(model.id)
+    setRestoreError('')
+    setMessage('')
+    try {
+      const restored = await restoreModel(model.id)
+      setMessage(`Restored ${restored.current_filename} to the Library.`)
+      setRefresh(value => value + 1)
+      searchRef.current?.focus()
+    } catch (error) {
+      setRestoreError(error instanceof Error ? error.message : 'Could not restore the model.')
+    } finally {
+      setRestoring(undefined)
+    }
   }
 
   async function submitRename(event: FormEvent<HTMLFormElement>) {
@@ -70,11 +115,15 @@ export function Library() {
   }
 
   return (
-    <Panel title="Local models">
+    <Panel title={showDeleted ? 'Recently deleted' : 'Local models'}>
+      <button className="secondary library-view" type="button" onClick={toggleDeleted}
+        disabled={renaming || restoring !== undefined}
+      >{showDeleted ? 'Back to Library' : 'Recently deleted'}</button>
       <form onSubmit={search}>
         <label htmlFor="filename-search">Search filenames</label>
         <div className="form-controls">
           <input
+            ref={searchRef}
             id="filename-search"
             type="search"
             maxLength={255}
@@ -113,18 +162,22 @@ export function Library() {
         </form>
       )}
       {message && <p role="status">{message}</p>}
+      {restoreError && <p className="form-error" role="alert">{restoreError}</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
       {!loadError && !models && <p role="status">Loading catalog…</p>}
-      {models?.length === 0 && (query
-        ? <p role="status">No models match “{query}”.</p>
-        : <p role="status">Your library is empty. <a href="#import">Import a model</a> to get started.</p>
+      {models?.length === 0 && (
+        <p role="status">
+          {query ? `No models match “${query}”.` : showDeleted ? 'No deleted models.' : (
+            <>Your library is empty. <a href="#import">Import a model</a> to get started.</>
+          )}
+        </p>
       )}
       {!!models?.length && (
         <ul className="models">
           {models.map(model => (
             <li key={model.id}>
               <div className="model-summary">
-                {supportsModelPreview(model.format) && <ModelThumbnail id={model.id} />}
+                {!showDeleted && supportsModelPreview(model.format) && <ModelThumbnail id={model.id} />}
                 <div className="model-info">
                   <strong>{model.current_filename}</strong>
                   {model.current_filename !== model.original_filename && (
@@ -133,34 +186,60 @@ export function Library() {
                   <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
                 </div>
               </div>
-              {supportsModelPreview(model.format) && (
-                <div className="form-controls">
+              <div className="form-controls">
+                {showDeleted ? (
                   <button
                     className="secondary"
                     type="button"
-                    aria-haspopup="dialog"
-                    aria-label={`3D preview of ${model.current_filename}`}
-                    onClick={() => setPreview(model)}
-                  >3D preview</button>
-                  <button
-                    className="secondary"
-                    type="button"
-                    aria-label={`Rename ${model.current_filename}`}
-                    disabled={renaming}
-                    onClick={() => {
-                      setEditing(model)
-                      setFilename(model.current_filename)
-                      setMessage('')
-                      setRenameError('')
-                    }}
-                  >Rename</button>
-                </div>
-              )}
+                    aria-label={`Restore ${model.current_filename}`}
+                    disabled={restoring !== undefined}
+                    onClick={() => void restore(model)}
+                  >{restoring === model.id ? 'Restoring…' : 'Restore'}</button>
+                ) : (
+                  <>
+                    {supportsModelPreview(model.format) && (
+                      <>
+                        <button
+                          className="secondary"
+                          type="button"
+                          aria-haspopup="dialog"
+                          aria-label={`3D preview of ${model.current_filename}`}
+                          onClick={() => setPreview(model)}
+                        >3D preview</button>
+                        <button
+                          className="secondary"
+                          type="button"
+                          aria-label={`Rename ${model.current_filename}`}
+                          disabled={renaming}
+                          onClick={() => {
+                            setEditing(model)
+                            setFilename(model.current_filename)
+                            setMessage('')
+                            setRenameError('')
+                          }}
+                        >Rename</button>
+                      </>
+                    )}
+                    <button
+                      className="secondary"
+                      type="button"
+                      aria-haspopup="dialog"
+                      aria-label={`Delete ${model.current_filename}`}
+                      disabled={renaming}
+                      onClick={() => {
+                        setDeleting(model)
+                        setMessage('')
+                      }}
+                    >Delete</button>
+                  </>
+                )}
+              </div>
             </li>
           ))}
         </ul>
       )}
       {preview && <ModelPreview model={preview} onClose={() => setPreview(undefined)} />}
+      {deleting && <DeleteModelDialog model={deleting} onClose={() => setDeleting(undefined)} onDeleted={modelDeleted} />}
     </Panel>
   )
 }

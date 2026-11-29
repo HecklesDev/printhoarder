@@ -77,12 +77,14 @@
   .action { background: var(--accent); color: var(--on-accent); }
   a.action { margin-top: 1.15rem; }
   .secondary { border-color: var(--border); background: var(--surface); color: var(--text); }
+  .secondary.danger { border-color: var(--error); color: var(--error); }
   .action:hover { text-decoration: underline; }
   button:disabled { opacity: .6; cursor: default; }
   .panel label { display: block; margin-top: 1rem; margin-bottom: .3rem; }
   select, input { max-width: 100%; min-width: 0; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--border); padding: .45rem .6rem; border-radius: .35rem; }
   .form-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .panel .form-error { color: var(--error); }
+  .library-view { margin-top: .75rem; }
   .models { list-style: none; padding: 0; margin: 1rem 0 0; }
   .models li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; border-top: 1px solid var(--border); padding: .6rem 0; overflow-wrap: anywhere; }
   .model-summary { display: flex; align-items: center; gap: .75rem; min-width: 0; max-width: 100%; }
@@ -101,8 +103,7 @@
   }
   .model-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .model-thumbnail span { padding: .25rem; text-align: center; font-size: .72rem; line-height: 1.2; }
-  .model-preview {
-    width: min(48rem, calc(100% - 2rem));
+  .model-preview, .delete-dialog {
     max-height: calc(100dvh - 2rem);
     padding: clamp(.85rem, 3vw, 1.4rem);
     border: 1px solid var(--border);
@@ -110,7 +111,10 @@
     background: var(--surface);
     color: var(--text);
   }
-  .model-preview::backdrop { background: rgb(13 12 10 / .68); }
+  .model-preview { width: min(48rem, calc(100% - 2rem)); }
+  .delete-dialog { width: min(28rem, calc(100% - 2rem)); overflow-wrap: anywhere; }
+  .delete-dialog form { justify-content: flex-end; margin-top: 1.25rem; }
+  .model-preview::backdrop, .delete-dialog::backdrop { background: rgb(13 12 10 / .68); }
   .preview-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .85rem; }
   .preview-heading h2 { min-width: 0; overflow-wrap: anywhere; }
   .preview-viewport {

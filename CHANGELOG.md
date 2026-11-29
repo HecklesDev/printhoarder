@@ -20,3 +20,5 @@
 - Verified 18 backend tests, the frontend and Docker builds, and the duplicate and filename-conflict messages in Edge.
 - Added single-file 3MF import with mesh thumbnails, interactive previews, exact duplicate detection, and catalog rename. The original archive and embedded slicer settings are preserved.
 - Verified 33 backend tests, the frontend and Docker builds, and the 3MF Library workflow in Edge using synthetic mesh packages. Confirmed the Docker volume preserved the imported archive and its slicer settings.
+- Added a confirmed Delete action for Library models and a Recently deleted view with Restore. The original files remain in storage.
+- Verified 36 backend tests, the frontend production build, the catalog migration, and deletion and restore in Edge against an isolated library.

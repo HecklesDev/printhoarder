@@ -3,7 +3,9 @@
 Last updated: 2026-11-28
 
 ## Current milestone: v0.1.0 foundation
-Exact STL duplicate detection is merged into `development` at `f7b8a38`. 3MF import, thumbnails, and interactive previews are implemented locally on `feature/3mf-import` from that merge.
+3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
+
+Recoverable Library deletion is implemented locally on `codex/library-delete` from `4c619f5`.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL or a supported 3MF archive up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
@@ -54,8 +56,14 @@ Exact STL duplicate detection is merged into `development` at `f7b8a38`. 3MF imp
 - The frontend production build passed. Docker Desktop rebuilt and replaced the existing container with its catalog and model volumes, leaving one PrintHoarder container. Edge verified 3MF import, thumbnail display, rotation in the interactive preview, duplicate and malformed-file messages, and continued STL thumbnail availability. The stored archive's SHA-256 and its embedded slicer settings matched the uploaded fixture.
 - 3MF previews show geometry in a uniform color. Testing used synthetic archives. The import limits include 10 MiB uploaded, 96 MiB expanded, 24 MiB parsed XML, and 200,000 assembled triangles. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
 
+## Library deletion verification
+
+- `python -m pytest --basetemp data/library-delete-commit-pytest` passed 36 tests on Windows. New coverage includes STL and 3MF deletion and restore across restart, original bytes, thumbnails and previews after restoration, retries, re-import, and filename conflicts.
+- Alembic upgraded an isolated catalog from `0002_current_filename` to `0003_deleted_at` and reported no schema differences. The frontend production build passed. Headless Edge at 360 px verified delete confirmation, keyboard cancellation and focus, catalog error feedback, persistence across page reload, a restore conflict and retry, and the restored thumbnail through the production web entry point.
+- Deleted models remain recoverable in **Recently deleted** and still use storage. The current Docker Desktop deployment is `4c619f5`.
+
 ## Next session
-1. Push `feature/3mf-import` and review it for merge into `development`.
+1. Push `codex/library-delete` and review it for merge into `development`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
 3. Expand within v0.1 scope to OBJ, recovery, and metadata.
 

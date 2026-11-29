@@ -21,6 +21,7 @@ from .library import (
     list_models,
     read_verified_model,
     rename_model,
+    set_model_deleted,
 )
 from .model_files import MAX_UPLOAD_BYTES, preview_mesh, validate_filename
 from .thumbnails import get_thumbnail
@@ -81,9 +82,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"name": "PrintHoarder", "version": __version__}
 
     @app.get("/api/models", dependencies=[Depends(require_catalog)])
-    def models(q: Annotated[str, Query(max_length=255)] = "") -> list[ModelRecord]:
+    def models(q: Annotated[str, Query(max_length=255)] = "", deleted: bool = False) -> list[ModelRecord]:
         try:
-            return list_models(engine, q.strip())
+            return list_models(engine, q.strip(), deleted=deleted)
         except SQLAlchemyError:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
@@ -194,5 +195,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except SQLAlchemyError:
             logger.error("Catalog rename failed")
             raise HTTPException(503, "Could not update the catalog.") from None
+
+    def update_deleted_state(model_id: int, *, deleted: bool) -> ModelRecord:
+        try:
+            return set_model_deleted(engine, model_id, deleted=deleted)
+        except ModelNotFound:
+            raise HTTPException(404, "Model not found.") from None
+        except NameCollision:
+            raise HTTPException(409, "Rename or delete the Library model with this filename before restoring.") from None
+        except SQLAlchemyError:
+            logger.error("Catalog deletion state update failed")
+            raise HTTPException(503, "Could not update the catalog.") from None
+
+    @app.delete("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
+    def delete(model_id: int) -> ModelRecord:
+        return update_deleted_state(model_id, deleted=True)
+
+    @app.post("/api/models/{model_id}/restore", dependencies=[Depends(require_catalog)])
+    def restore(model_id: int) -> ModelRecord:
+        return update_deleted_state(model_id, deleted=False)
 
     return app
