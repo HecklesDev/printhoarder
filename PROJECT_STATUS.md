@@ -5,10 +5,10 @@ Last updated: 2026-11-29
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
-Bulk permanent deletion is implemented locally on `codex/library-permanent-delete` from `4d890cc`.
+OBJ support and configurable larger uploads are implemented locally on `codex/obj-large-uploads` from `7126871`.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
-- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL or a supported 3MF archive up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
+- The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one STL, 3MF, or polygonal OBJ and reports exact duplicates. Its upload limit defaults to 50 MiB and can be set from 1 to 128 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
 - The development setup runs natively on Windows with loopback services. No Docker or WSL is required.
 
 ## Verification
@@ -54,7 +54,7 @@ Bulk permanent deletion is implemented locally on `codex/library-permanent-delet
 
 - `python -m pytest --basetemp data/3mf-commit-pytest` passed 33 tests on Windows. Added coverage for core meshes, placed assemblies, units, Production references, geometry thumbnails and previews, exact archive and slicer settings preservation, rename, duplicates, package limits, and malformed or unsafe files.
 - The frontend production build passed. Docker Desktop rebuilt and replaced the existing container with its catalog and model volumes, leaving one PrintHoarder container. Edge verified 3MF import, thumbnail display, rotation in the interactive preview, duplicate and malformed-file messages, and continued STL thumbnail availability. The stored archive's SHA-256 and its embedded slicer settings matched the uploaded fixture.
-- 3MF previews show geometry in a uniform color. Testing used synthetic archives. The import limits include 10 MiB uploaded, 96 MiB expanded, 24 MiB parsed XML, and 200,000 assembled triangles. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
+- 3MF previews show geometry in a uniform color. Testing used synthetic archives. Format limits include 96 MiB expanded, 24 MiB parsed XML, and 200,000 assembled triangles. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
 
 ## Library deletion verification
 
@@ -66,12 +66,18 @@ Bulk permanent deletion is implemented locally on `codex/library-permanent-delet
 
 - `python -m pytest --basetemp data/permanent-delete-commit-pytest` passed 39 tests on Windows. New coverage verifies selected originals leave storage, active and unselected models are protected, shared thumbnails survive, altered files are retained, and interrupted deletions can be retried across restart without reusing catalog IDs.
 - Alembic upgraded an isolated catalog from `0003_deleted_at` to `0004_permanent_delete`, and `check` reported no schema differences. The frontend production build passed. Edge at 360 px verified individual and filtered select-all, keyboard cancel and focus, removal of a selected STL and 3MF, and restoration of the unselected STL. Only the unselected file remained in isolated storage.
-- Selections are limited to the models shown in Recently deleted, up to 100 per request. The app reports failures per model and supports retry. Docker Desktop currently serves `4d890cc`.
+- Selections are limited to the models shown in Recently deleted, up to 100 per request. The app reports failures per model and supports retry.
+
+## OBJ and larger upload verification
+
+- `python -m pytest --basetemp data/obj-upload-commit-pytest` passed 51 tests on Windows. Coverage includes OBJ triangle and concave polygon geometry, index types, original bytes, duplicates, rename, delete and restore, malformed input, size configuration, and chunked oversize requests. A synthetic 250,000-face STL over 10 MiB retained its preview and thumbnail after lowering the upload limit to 1 MiB.
+- The frontend production build and Alembic schema check passed. Docker Compose resolved 50 MiB by default and a 96 MiB override. Edge used a 12 MiB limit on an isolated catalog. It rejected a 13 MiB selection before upload, imported an 11 MiB synthetic OBJ, displayed its thumbnail and rotatable preview, and reported an exact duplicate. The stored SHA-256 matched the upload and browser requests stayed local.
+- OBJ previews show polygon geometry in one color. Companion MTL and textures stay with the source model. Very dense meshes use sampled thumbnails. Docker Desktop currently serves `7126871`.
 
 ## Next session
-1. Push `codex/library-permanent-delete` and review it for merge into `development`.
+1. Push `codex/obj-large-uploads` and review it for merge into `development`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Expand within v0.1 scope to OBJ, recovery, and metadata.
+3. Expand within v0.1 scope to recovery and metadata.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.

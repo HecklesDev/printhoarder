@@ -10,7 +10,8 @@ from sqlalchemy import Engine, func, or_, select, text
 from sqlalchemy.orm import Session
 
 from .catalog import CatalogModel
-from .model_files import MAX_UPLOAD_BYTES, SUPPORTED_FORMATS, filename_key, model_triangles, validate_filename
+from .config import MAX_UPLOAD_MIB, MIB
+from .model_files import SUPPORTED_FORMATS, filename_key, model_triangles, validate_filename
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -139,7 +140,7 @@ def rename_model(engine: Engine, model_id: int, filename: str) -> ModelRecord:
             raise ModelNotFound
         model_format = model.format.casefold()
         if model_format not in SUPPORTED_FORMATS:
-            raise ValueError("Only STL and 3MF catalog entries can be renamed.")
+            raise ValueError("Only STL, 3MF, and OBJ catalog entries can be renamed.")
         validate_filename(filename, expected_format=model_format)
         _check_name(session, filename, model.id)
         model.current_filename = filename
@@ -174,7 +175,7 @@ def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> tup
         raise ModelNotFound
     model_format = model.format.casefold()
     if model_format not in SUPPORTED_FORMATS:
-        raise ValueError("Previews are available for STL and 3MF files.")
+        raise ValueError("Previews are available for STL, 3MF, and OBJ files.")
 
     relative = model.storage_path
     if (
@@ -187,10 +188,12 @@ def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> tup
     if not stored.is_relative_to(storage_dir) or not stored.is_file():
         raise FileNotFoundError
 
-    with stored.open("rb") as source:
-        data = source.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
+    if model.size_bytes > MAX_UPLOAD_MIB * MIB:
         raise ValueError("The stored model exceeds the preview size limit.")
+    if model.size_bytes <= 0:
+        raise ValueError("The stored model does not match the catalog entry.")
+    with stored.open("rb") as source:
+        data = source.read(model.size_bytes + 1)
     if len(data) != model.size_bytes or sha256(data).hexdigest() != model.sha256:
         raise ValueError("The stored model does not match the catalog entry.")
     return model_format, data

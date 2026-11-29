@@ -3,11 +3,11 @@
 from collections.abc import Iterator
 from unicodedata import normalize
 
+from .obj import obj_triangles
 from .stl import TRIANGLE, TRIANGLE_COUNT, Triangle, stl_triangles
 from .three_mf import three_mf_triangles
 
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-SUPPORTED_FORMATS = {"stl", "3mf"}
+SUPPORTED_FORMATS = {"stl", "3mf", "obj"}
 RESERVED_NAMES = {
     "con", "prn", "aux", "nul",
     *(f"{prefix}{digit}" for prefix in ("com", "lpt") for digit in "0123456789¹²³"),
@@ -24,7 +24,7 @@ def validate_filename(filename: str, expected_format: str | None = None) -> str:
     if expected_format is not None and (model_format != expected_format or not stem.strip()):
         raise ValueError(f"Enter a filename ending in .{expected_format}.")
     if model_format not in SUPPORTED_FORMATS or not stem.strip():
-        raise ValueError("Choose a filename ending in .stl or .3mf.")
+        raise ValueError("Choose a filename ending in .stl, .3mf, or .obj.")
     try:
         encoded = filename.encode("utf-8")
     except UnicodeEncodeError:
@@ -44,14 +44,16 @@ def model_triangles(data: bytes | bytearray, model_format: str) -> Iterator[Tria
         return stl_triangles(data)
     if model_format == "3mf":
         return three_mf_triangles(data)
-    raise ValueError("Previews are available for STL and 3MF files.")
+    if model_format == "obj":
+        return obj_triangles(data)
+    raise ValueError("Previews are available for STL, 3MF, and OBJ files.")
 
 
 def preview_mesh(data: bytes, model_format: str) -> bytes:
     if model_format == "stl":
         return data
 
-    # Use the existing STL viewer for 3MF geometry. The archive stays in storage.
+    # Use the existing STL viewer for derived geometry and keep the original in storage.
     mesh = bytearray(84)
     count = 0
     for a, b, c in model_triangles(data, model_format):

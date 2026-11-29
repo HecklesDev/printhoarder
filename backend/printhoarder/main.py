@@ -24,7 +24,7 @@ from .library import (
     rename_model,
     set_model_deleted,
 )
-from .model_files import MAX_UPLOAD_BYTES, preview_mesh, validate_filename
+from .model_files import preview_mesh, validate_filename
 from .purge import ActiveModelSelected, PurgeResult, purge_models
 from .thumbnails import get_thumbnail
 
@@ -86,6 +86,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/api/version")
     def version() -> dict[str, str]:
         return {"name": "PrintHoarder", "version": __version__}
+
+    @app.get("/api/import-options")
+    def import_options(response: Response) -> dict[str, int]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"max_upload_bytes": settings.max_upload_bytes}
 
     @app.get("/api/models", dependencies=[Depends(require_catalog)])
     def models(q: Annotated[str, Query(max_length=255)] = "", deleted: bool = False) -> list[ModelRecord]:
@@ -158,21 +163,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     ) -> ModelRecord:
         media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type != "application/octet-stream":
-            raise HTTPException(415, "Send one STL or 3MF file as application/octet-stream.")
+            raise HTTPException(415, "Send one STL, 3MF, or OBJ file as application/octet-stream.")
         try:
             filename = unquote(x_filename, errors="strict")
             model_format = validate_filename(filename)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
-                raise HTTPException(413, "The model file exceeds the 10 MiB limit.")
-            data.extend(chunk)
-
+        limit = settings.max_upload_bytes
+        too_large = f"The model file exceeds the {settings.max_upload_mib} MiB upload limit."
+        declared_size = request.headers.get("content-length", "")
+        if declared_size.isascii() and declared_size.isdecimal():
+            digits = declared_size.lstrip("0") or "0"
+            if len(digits) > len(str(limit)) or int(digits) > limit:
+                raise HTTPException(413, too_large)
         try:
             async with model_slots:
+                data = bytearray()
+                async for chunk in request.stream():
+                    if len(data) + len(chunk) > limit:
+                        raise HTTPException(413, too_large)
+                    data.extend(chunk)
                 return await run_in_threadpool(import_model, engine, storage_dir, filename, model_format, data)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None

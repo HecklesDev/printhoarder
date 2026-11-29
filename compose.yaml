@@ -1,6 +1,8 @@
 services:
   printhoarder:
     build: .
+    environment:
+      PRINTHOARDER_MAX_UPLOAD_MIB: "${PRINTHOARDER_MAX_UPLOAD_MIB:-50}"
     restart: unless-stopped
     read_only: true
     cap_drop:

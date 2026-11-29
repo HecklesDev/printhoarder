@@ -24,3 +24,6 @@
 - Verified 36 backend tests, the frontend production build, the catalog migration, and deletion and restore in Edge against an isolated library.
 - Added bulk permanent deletion in Recently deleted. Select individual models or all shown, then confirm to remove the stored copies and their catalog entries. Failed removals can be retried.
 - Verified 39 backend tests, the catalog migration, the frontend production build, and browser selection and file removal in an isolated library.
+- Added single-file OBJ import, original byte preservation, exact duplicate feedback, automatic thumbnails, and interactive mesh previews.
+- Raised the default upload limit from 10 to 50 MiB. The server setting supports 1 to 128 MiB, and the Import page shows the current limit.
+- Verified 51 backend tests, the frontend build, Compose configuration, and an 11 MiB OBJ import and preview in Edge against an isolated library.
