@@ -22,3 +22,5 @@
 - Verified 33 backend tests, the frontend and Docker builds, and the 3MF Library workflow in Edge using synthetic mesh packages. Confirmed the Docker volume preserved the imported archive and its slicer settings.
 - Added a confirmed Delete action for Library models and a Recently deleted view with Restore. The original files remain in storage.
 - Verified 36 backend tests, the frontend production build, the catalog migration, and deletion and restore in Edge against an isolated library.
+- Added bulk permanent deletion in Recently deleted. Select individual models or all shown, then confirm to remove the stored copies and their catalog entries. Failed removals can be retried.
+- Verified 39 backend tests, the catalog migration, the frontend production build, and browser selection and file removal in an isolated library.

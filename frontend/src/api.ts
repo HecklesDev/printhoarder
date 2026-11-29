@@ -10,6 +10,12 @@ export interface Model {
   current_filename: string
   format: string
   size_bytes: number
+  purge_pending?: boolean
+}
+
+export interface PurgeResult {
+  removed: number[]
+  failed: { id: number; message: string }[]
 }
 
 export function supportsModelPreview(format: string): boolean {
@@ -127,4 +133,13 @@ export function restoreModel(id: number): Promise<Model> {
     method: 'POST',
     signal: AbortSignal.timeout(15000),
   }, 'Could not restore the model. Check your connection and try again.')
+}
+
+export function purgeModels(ids: number[]): Promise<PurgeResult> {
+  return requestJson('/api/models/purge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+    signal: AbortSignal.timeout(60000),
+  }, 'Could not confirm permanent deletion. Check your connection and retry the selection.')
 }

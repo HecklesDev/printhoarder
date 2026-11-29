@@ -1,10 +1,12 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { deleteModel, type Model } from './api'
 
-export function DeleteModelDialog({ model, onClose, onDeleted }: {
-  model: Model
+export function DeleteModelDialog<T>({ title, description, confirmLabel, onConfirm, onClose, onDeleted }: {
+  title: string
+  description: string
+  confirmLabel: string
+  onConfirm: () => Promise<T>
   onClose: () => void
-  onDeleted: (model: Model) => void
+  onDeleted: (result: T) => void
 }) {
   const titleId = useId()
   const descriptionId = useId()
@@ -24,9 +26,9 @@ export function DeleteModelDialog({ model, onClose, onDeleted }: {
     setPending(true)
     setError('')
     try {
-      const deleted = await deleteModel(model.id)
+      const result = await onConfirm()
       dialogRef.current?.close()
-      onDeleted(deleted)
+      onDeleted(result)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not delete the model.')
       setPending(false)
@@ -44,12 +46,12 @@ export function DeleteModelDialog({ model, onClose, onDeleted }: {
         if (!pending) onClose()
       }}
     >
-      <h2 id={titleId}>Delete {model.current_filename}?</h2>
-      <p id={descriptionId}>You can restore this model from Recently deleted. PrintHoarder keeps the original file.</p>
+      <h2 id={titleId}>{title}</h2>
+      <p id={descriptionId}>{description}</p>
       <form className="form-controls" onSubmit={submit}>
         <button className="secondary" type="button" autoFocus disabled={pending} onClick={onClose}>Cancel</button>
         <button className="secondary danger" type="submit" disabled={pending}>
-          {pending ? 'Deleting…' : 'Delete model'}
+          {pending ? 'Deleting…' : confirmLabel}
         </button>
       </form>
       {error && <p className="form-error" role="alert">{error}</p>}

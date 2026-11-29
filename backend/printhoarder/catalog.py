@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Index, Integer, String
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -10,7 +10,7 @@ class Base(DeclarativeBase):
 
 class CatalogModel(Base):
     __tablename__ = "catalog_models"
-    __table_args__ = (Index("ix_catalog_models_sha256", "sha256"),)
+    __table_args__ = (Index("ix_catalog_models_sha256", "sha256"), {"sqlite_autoincrement": True})
 
     id: Mapped[int] = mapped_column(primary_key=True)
     original_filename: Mapped[str] = mapped_column(String)
@@ -23,3 +23,4 @@ class CatalogModel(Base):
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime)
+    purge_pending: Mapped[bool] = mapped_column(Boolean, server_default=false())

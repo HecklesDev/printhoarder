@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { fetchModels, renameModel, restoreModel, supportsModelPreview, type Model } from './api'
+import {
+  deleteModel, fetchModels, purgeModels, renameModel, restoreModel, supportsModelPreview,
+  type Model, type PurgeResult,
+} from './api'
 import { Panel } from './components'
 import { DeleteModelDialog } from './DeleteModelDialog'
 import { ModelPreview } from './ModelPreview'
@@ -39,7 +42,19 @@ export function Library() {
   const [showDeleted, setShowDeleted] = useState(false)
   const [restoring, setRestoring] = useState<number>()
   const [restoreError, setRestoreError] = useState('')
+  const [selected, setSelected] = useState(() => new Set<number>())
+  const [purging, setPurging] = useState<Model[]>()
+  const [purgeFailures, setPurgeFailures] = useState<PurgeResult['failed']>([])
   const searchRef = useRef<HTMLInputElement>(null)
+  const allCheckbox = useRef<HTMLInputElement>(null)
+  const selectedModels = models?.filter(model => selected.has(model.id)) ?? []
+  const selectedCount = selectedModels.length
+  const allSelected = selectedCount > 0 && selectedCount === models?.length
+  const purgeErrors = new Map(purgeFailures.map(failure => [failure.id, failure.message]))
+
+  useEffect(() => {
+    if (allCheckbox.current) allCheckbox.current.indeterminate = selectedCount > 0 && !allSelected
+  }, [selectedCount, allSelected])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -58,6 +73,8 @@ export function Library() {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setQuery(searchInput.trim())
+    setSelected(new Set())
+    setPurgeFailures([])
     setRefresh(value => value + 1)
   }
 
@@ -68,6 +85,8 @@ export function Library() {
     setEditing(undefined)
     setRenameError('')
     setRestoreError('')
+    setSelected(new Set())
+    setPurgeFailures([])
     setMessage('')
   }
 
@@ -79,6 +98,25 @@ export function Library() {
     searchRef.current?.focus()
   }
 
+  function selectModel(id: number, checked: boolean) {
+    setSelected(current => {
+      const next = new Set(current)
+      if (checked) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  function modelsPurged(result: PurgeResult) {
+    setPurging(undefined)
+    setSelected(new Set(result.failed.map(failure => failure.id)))
+    setPurgeFailures(result.failed)
+    const count = result.removed.length
+    setMessage(count ? `Permanently deleted ${count} ${count === 1 ? 'model' : 'models'}.` : '')
+    setRefresh(value => value + 1)
+    searchRef.current?.focus()
+  }
+
   async function restore(model: Model) {
     if (restoring !== undefined) return
     setRestoring(model.id)
@@ -86,6 +124,7 @@ export function Library() {
     setMessage('')
     try {
       const restored = await restoreModel(model.id)
+      selectModel(restored.id, false)
       setMessage(`Restored ${restored.current_filename} to the Library.`)
       setRefresh(value => value + 1)
       searchRef.current?.focus()
@@ -135,6 +174,8 @@ export function Library() {
             <button className="secondary" type="button" onClick={() => {
               setSearchInput('')
               setQuery('')
+              setSelected(new Set())
+              setPurgeFailures([])
             }}>Clear search</button>
           )}
         </div>
@@ -162,6 +203,9 @@ export function Library() {
         </form>
       )}
       {message && <p role="status">{message}</p>}
+      {!!purgeFailures.length && (
+        <p className="form-error" role="alert">Some selections need attention. Review their errors below and retry.</p>
+      )}
       {restoreError && <p className="form-error" role="alert">{restoreError}</p>}
       {loadError && <p className="form-error" role="alert">{loadError}</p>}
       {!loadError && !models && <p role="status">Loading catalog…</p>}
@@ -172,11 +216,44 @@ export function Library() {
           )}
         </p>
       )}
+      {showDeleted && !!models?.length && (
+        <div className="form-controls purge-toolbar" role="group" aria-label="Permanent deletion">
+          <label className="select-deleted">
+            <input
+              ref={allCheckbox}
+              type="checkbox"
+              checked={allSelected}
+              onChange={event => setSelected(new Set(event.target.checked ? models.map(model => model.id) : []))}
+            />
+            Select all shown
+          </label>
+          <span>{selectedCount} selected</span>
+          <button
+            className="secondary danger"
+            type="button"
+            aria-haspopup="dialog"
+            disabled={!selectedCount || restoring !== undefined}
+            onClick={() => {
+              setPurging(selectedModels)
+              setMessage('')
+              setRestoreError('')
+            }}
+          >Permanently delete</button>
+        </div>
+      )}
       {!!models?.length && (
         <ul className="models">
           {models.map(model => (
             <li key={model.id}>
               <div className="model-summary">
+                {showDeleted && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${model.current_filename}`}
+                    checked={selected.has(model.id)}
+                    onChange={event => selectModel(model.id, event.target.checked)}
+                  />
+                )}
                 {!showDeleted && supportsModelPreview(model.format) && <ModelThumbnail id={model.id} />}
                 <div className="model-info">
                   <strong>{model.current_filename}</strong>
@@ -184,6 +261,10 @@ export function Library() {
                     <span>Originally {model.original_filename}</span>
                   )}
                   <span>{model.format.toUpperCase()} · {model.size_bytes.toLocaleString()} bytes</span>
+                  {showDeleted && model.purge_pending && <span>Permanent deletion pending</span>}
+                  {showDeleted && purgeErrors.has(model.id) && (
+                    <span className="form-error">{purgeErrors.get(model.id)}</span>
+                  )}
                 </div>
               </div>
               <div className="form-controls">
@@ -192,7 +273,7 @@ export function Library() {
                     className="secondary"
                     type="button"
                     aria-label={`Restore ${model.current_filename}`}
-                    disabled={restoring !== undefined}
+                    disabled={restoring !== undefined || model.purge_pending}
                     onClick={() => void restore(model)}
                   >{restoring === model.id ? 'Restoring…' : 'Restore'}</button>
                 ) : (
@@ -239,7 +320,26 @@ export function Library() {
         </ul>
       )}
       {preview && <ModelPreview model={preview} onClose={() => setPreview(undefined)} />}
-      {deleting && <DeleteModelDialog model={deleting} onClose={() => setDeleting(undefined)} onDeleted={modelDeleted} />}
+      {deleting && (
+        <DeleteModelDialog
+          title={`Delete ${deleting.current_filename}?`}
+          description="You can restore this model from Recently deleted. PrintHoarder keeps the original file."
+          confirmLabel="Delete model"
+          onConfirm={() => deleteModel(deleting.id)}
+          onClose={() => setDeleting(undefined)}
+          onDeleted={modelDeleted}
+        />
+      )}
+      {purging && (
+        <DeleteModelDialog
+          title={`Permanently delete ${purging.length === 1 ? purging[0].current_filename : `${purging.length} models`}?`}
+          description="This removes the selected files from PrintHoarder storage and the catalog. This action is irreversible."
+          confirmLabel="Permanently delete"
+          onConfirm={() => purgeModels(purging.map(model => model.id))}
+          onClose={() => setPurging(undefined)}
+          onDeleted={modelsPurged}
+        />
+      )}
     </Panel>
   )
 }

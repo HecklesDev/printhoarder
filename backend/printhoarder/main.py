@@ -15,6 +15,7 @@ from .database import catalog_engine, check_schema
 from .library import (
     DuplicateModel,
     ModelNotFound,
+    ModelPurgePending,
     ModelRecord,
     NameCollision,
     import_model,
@@ -24,6 +25,7 @@ from .library import (
     set_model_deleted,
 )
 from .model_files import MAX_UPLOAD_BYTES, preview_mesh, validate_filename
+from .purge import ActiveModelSelected, PurgeResult, purge_models
 from .thumbnails import get_thumbnail
 
 logger = logging.getLogger("uvicorn.error")
@@ -32,6 +34,10 @@ MODEL_MEDIA_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "n
 
 class RenameRequest(BaseModel):
     filename: str = Field(max_length=255)
+
+
+class PurgeRequest(BaseModel):
+    ids: list[Annotated[int, Field(strict=True, gt=0, le=2**63 - 1)]] = Field(min_length=1, max_length=100)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -203,6 +209,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, "Model not found.") from None
         except NameCollision:
             raise HTTPException(409, "Rename or delete the Library model with this filename before restoring.") from None
+        except ModelPurgePending:
+            raise HTTPException(409, "Permanent deletion is pending. Select the model and retry permanent deletion.") from None
         except SQLAlchemyError:
             logger.error("Catalog deletion state update failed")
             raise HTTPException(503, "Could not update the catalog.") from None
@@ -210,6 +218,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.delete("/api/models/{model_id}", dependencies=[Depends(require_catalog)])
     def delete(model_id: int) -> ModelRecord:
         return update_deleted_state(model_id, deleted=True)
+
+    @app.post("/api/models/purge", dependencies=[Depends(require_catalog)])
+    def purge(request: Request, selection: PurgeRequest) -> PurgeResult:
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/json":
+            raise HTTPException(415, "Send the selection as application/json.")
+        try:
+            return purge_models(engine, storage_dir, thumbnail_cache, selection.ids)
+        except ActiveModelSelected:
+            raise HTTPException(409, "Only models in Recently deleted can be permanently deleted.") from None
+        except SQLAlchemyError:
+            logger.error("Could not start permanent deletion.")
+            raise HTTPException(503, "Could not update the catalog.") from None
 
     @app.post("/api/models/{model_id}/restore", dependencies=[Depends(require_catalog)])
     def restore(model_id: int) -> ModelRecord:
