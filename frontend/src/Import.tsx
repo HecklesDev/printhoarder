@@ -1,15 +1,36 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { DuplicateModelError, fetchImportOptions, uploadModel } from './api'
 import { Panel } from './components'
 
+type Outcome =
+  | { kind: 'imported' }
+  | { kind: 'duplicate'; filename: string }
+  | { kind: 'failed'; message: string }
+
 export function Import({ ready }: { ready: boolean }) {
-  const [file, setFile] = useState<File>()
-  const [result, setResult] = useState<{ kind: 'imported' | 'duplicate'; filename: string }>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [files, setFiles] = useState<File[]>([])
+  const [outcomes, setOutcomes] = useState<(Outcome | undefined)[]>([])
+  const [progress, setProgress] = useState<{ current: number; total: number }>()
+  const [dragging, setDragging] = useState(false)
   const [maxUploadBytes, setMaxUploadBytes] = useState<number>()
+  const running = useRef<AbortController>(null)
+  const busy = progress !== undefined
   const limit = maxUploadBytes === undefined ? '' : `${maxUploadBytes / (1024 * 1024)} MiB`
-  const tooLarge = maxUploadBytes !== undefined && file !== undefined && file.size > maxUploadBytes
+  const problems = files.map(file => {
+    if (!/\.(stl|3mf|obj)$/i.test(file.name)) return 'Choose an STL, 3MF, or OBJ file.'
+    if (file.size === 0) return 'This file is empty.'
+    if (maxUploadBytes !== undefined && file.size > maxUploadBytes) return `Exceeds the ${limit} per-file limit.`
+    return ''
+  })
+  const pending = files.flatMap((file, index) => {
+    const outcome = outcomes[index]
+    return !problems[index] && (!outcome || outcome.kind === 'failed') ? [{ file, index }] : []
+  })
+  const imported = outcomes.filter(outcome => outcome?.kind === 'imported').length
+  const duplicates = outcomes.filter(outcome => outcome?.kind === 'duplicate').length
+  const failed = files.filter((_, index) => problems[index] || outcomes[index]?.kind === 'failed').length
+
+  useEffect(() => () => running.current?.abort(), [])
 
   useEffect(() => {
     if (!ready) return
@@ -22,64 +43,108 @@ export function Import({ ready }: { ready: boolean }) {
     return () => controller.abort()
   }, [ready])
 
+  function choose(next: File[]) {
+    setFiles(next)
+    setOutcomes([])
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!file || busy || !ready || tooLarge) return
-    const form = event.currentTarget
-    setBusy(true)
-    setError('')
-    setResult(undefined)
+    if (running.current || !ready || !pending.length) return
+    const controller = new AbortController()
+    running.current = controller
     try {
-      const imported = await uploadModel(file)
-      setResult({ kind: 'imported', filename: imported.current_filename })
-    } catch (failure) {
-      if (!(failure instanceof DuplicateModelError)) {
-        setError(failure instanceof Error ? failure.message : 'Import failed.')
-        return
+      for (const [position, { file, index }] of pending.entries()) {
+        setProgress({ current: position + 1, total: pending.length })
+        let outcome: Outcome
+        try {
+          await uploadModel(file, controller.signal)
+          outcome = { kind: 'imported' }
+        } catch (error) {
+          outcome = error instanceof DuplicateModelError
+            ? { kind: 'duplicate', filename: error.existingFilename }
+            : { kind: 'failed', message: error instanceof Error ? error.message : 'Import failed.' }
+        }
+        if (controller.signal.aborted) return
+        setOutcomes(previous => {
+          const next = [...previous]
+          next[index] = outcome
+          return next
+        })
       }
-      setResult({ kind: 'duplicate', filename: failure.existingFilename })
     } finally {
-      setBusy(false)
+      running.current = null
+      if (!controller.signal.aborted) setProgress(undefined)
     }
-    setFile(undefined)
-    form.reset()
   }
 
   return (
-    <Panel title="Import a model">
-      <p>Choose one STL, 3MF, or OBJ file{limit ? ` up to ${limit}` : ''}. PrintHoarder stores a copy locally.</p>
+    <Panel title="Import models">
+      <p>Choose STL, 3MF, or OBJ files{limit ? ` up to ${limit} each` : ''}. PrintHoarder stores copies locally.</p>
       <form onSubmit={submit}>
-        <label htmlFor="model-file">Model file</label>
-        <div className="form-controls">
+        <div
+          className={dragging ? 'file-drop file-drop-active' : 'file-drop'}
+          onDragOver={event => {
+            if (!event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = busy ? 'none' : 'copy'
+            setDragging(!busy)
+          }}
+          onDragLeave={event => {
+            if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
+              setDragging(false)
+            }
+          }}
+          onDrop={event => {
+            event.preventDefault()
+            setDragging(false)
+            if (!busy && event.dataTransfer.files.length) choose(Array.from(event.dataTransfer.files))
+          }}
+        >
+          <label htmlFor="model-file">Drop model files here or browse</label>
           <input
             id="model-file"
             type="file"
             accept=".stl,.3mf,.obj"
+            multiple
             disabled={busy}
             onChange={event => {
-              setFile(event.target.files?.[0])
-              setError('')
-              setResult(undefined)
+              const chosen = Array.from(event.currentTarget.files ?? [])
+              if (chosen.length) choose(chosen)
+              event.currentTarget.value = ''
             }}
           />
-          <button className="action" disabled={!ready || !file || busy || tooLarge} type="submit">
-            {busy ? 'Importing…' : 'Import model'}
+        </div>
+        <div className="form-controls">
+          <button className="action" disabled={!ready || !pending.length || busy} type="submit">
+            {busy ? 'Importing…' : outcomes.length && pending.length ? 'Retry failed files' : 'Import files'}
           </button>
+          {!!files.length && <button className="secondary" type="button" disabled={busy}
+            onClick={() => choose([])}>Clear selection</button>}
         </div>
       </form>
       {!ready && <p>Import is available when the local catalog is ready.</p>}
-      {tooLarge && <p className="form-error" role="alert">The selected file exceeds the {limit} upload limit.</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {result && (
-        <>
-          <p role="status">
-            {result.kind === 'duplicate'
-              ? <>Already in your Library as <strong>{result.filename}</strong>.</>
-              : <>Imported {result.filename}.</>}
-          </p>
-          <a className="action" href="#library">View library</a>
-        </>
+      {progress && <p role="status">Importing file {progress.current} of {progress.total}…</p>}
+      {!busy && !!outcomes.length && (
+        <p role="status">{imported} imported · {duplicates} {duplicates === 1 ? 'duplicate' : 'duplicates'} · {failed} failed</p>
       )}
+      {!!files.length && (
+        <ul className="import-results" aria-label="Selected files">
+          {files.map((file, index) => {
+            const outcome = outcomes[index]
+            return (
+              <li key={index}>
+                <strong>{file.name}</strong>
+                {problems[index] && !outcome && <span className="form-error">{problems[index]}</span>}
+                {outcome?.kind === 'failed' && <span className="form-error">{outcome.message}</span>}
+                {outcome?.kind === 'imported' && <span>Imported</span>}
+                {outcome?.kind === 'duplicate' && <span>Already in your Library as {outcome.filename}.</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {!busy && !!(imported + duplicates) && <a className="action" href="#library">View library</a>}
     </Panel>
   )
 }

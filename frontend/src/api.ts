@@ -18,6 +18,12 @@ export interface PurgeResult {
   failed: { id: number; message: string }[]
 }
 
+export interface MeshDetails {
+  triangle_count: number
+  dimensions: [number, number, number] | null
+  unit: 'mm' | null
+}
+
 export function supportsModelPreview(format: string): boolean {
   return ['stl', '3mf', 'obj'].includes(format.toLowerCase())
 }
@@ -102,7 +108,14 @@ export async function fetchPreview(id: number, signal: AbortSignal): Promise<Arr
   return response.arrayBuffer()
 }
 
-export function uploadModel(file: File): Promise<Model> {
+export function fetchModelDetails(id: number, signal: AbortSignal): Promise<MeshDetails> {
+  return requestJson(`/api/models/${id}/details`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+    cache: 'no-store',
+  }, 'Could not load model geometry details.')
+}
+
+export function uploadModel(file: File, signal?: AbortSignal): Promise<Model> {
   return requestJson('/api/models', {
     method: 'POST',
     headers: {
@@ -110,6 +123,7 @@ export function uploadModel(file: File): Promise<Model> {
       'X-Filename': encodeURIComponent(file.name),
     },
     body: file,
+    signal,
   }, 'Import failed. Check your connection to the backend.')
 }
 

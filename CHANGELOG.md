@@ -27,3 +27,7 @@
 - Added single-file OBJ import, original byte preservation, exact duplicate feedback, automatic thumbnails, and interactive mesh previews.
 - Raised the default upload limit from 10 to 50 MiB. The server setting supports 1 to 128 MiB, and the Import page shows the current limit.
 - Verified 51 backend tests, the frontend build, Compose configuration, and an 11 MiB OBJ import and preview in Edge against an isolated library.
+- Added a GitHub Checks workflow for pull requests targeting `development`.
+- Added batch file selection and drag-and-drop import with per-file results and retry.
+- Added Library Details with triangle counts, dimensions, and units where available.
+- Verified 54 backend tests on Windows and Linux, the frontend build, Compose configuration, and batch import and geometry details in Edge.

@@ -203,7 +203,7 @@ def test_import_rename_search_survives_app_restart(configured, data):
         engine.dispose()
 
 
-def test_model_images_reject_modified_missing_and_outside_files(configured):
+def test_model_media_and_details_reject_modified_missing_and_outside_files(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
     engine = create_engine(settings.database_url)
@@ -211,24 +211,25 @@ def test_model_images_reject_modified_missing_and_outside_files(configured):
         with TestClient(create_app(settings)) as client:
             imported = upload(client, "preview.stl").json()
             model_url = f"/api/models/{imported['id']}"
-            urls = [f"{model_url}/{route}" for route in ("preview", "thumbnail")]
+            urls = [f"{model_url}/{route}" for route in ("preview", "thumbnail", "details")]
             assert client.get(f"{model_url}/thumbnail").status_code == 200
             assert client.get("/api/models/999/preview").status_code == 404
             assert client.get("/api/models/999/thumbnail").status_code == 404
+            assert client.get("/api/models/999/details").status_code == 404
 
             with Session(engine) as session:
                 model = session.get(CatalogModel, imported["id"])
                 original = settings.storage_dir / model.storage_path
                 original.write_bytes(ASCII_STL.replace(b"triangle", b"TRIANGLE"))
-                assert [client.get(url).status_code for url in urls] == [422, 422]
+                assert [client.get(url).status_code for url in urls] == [422, 422, 422]
                 original.unlink()
-                assert [client.get(url).status_code for url in urls] == [404, 404]
+                assert [client.get(url).status_code for url in urls] == [404, 404, 404]
 
                 outside = settings.storage_dir.parent / "outside.stl"
                 outside.write_bytes(ASCII_STL)
                 model.storage_path = "../outside.stl"
                 session.commit()
-            assert [client.get(url).status_code for url in urls] == [404, 404]
+            assert [client.get(url).status_code for url in urls] == [404, 404, 404]
     finally:
         engine.dispose()
 
@@ -768,3 +769,24 @@ def test_invalid_upload_limit_setting(monkeypatch, value):
     monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", value)
     with pytest.raises(ValueError, match="PRINTHOARDER_MAX_UPLOAD_MIB"):
         Settings.from_environment()
+
+
+@pytest.mark.parametrize(("extension", "source", "dimensions", "triangles", "unit"), [
+    ("stl", BINARY_STL, [1, 1, 0], 1, None),
+    ("obj", OBJ_TRIANGLE, [1, 1, 0], 1, None),
+    ("3mf", three_mf_package(three_mf_model(unit="centimeter")), [20, 30, 10], 4, "mm"),
+])
+def test_model_details_measure_geometry_and_report_known_units(configured, extension, source, dimensions, triangles, unit):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, f"Details.{extension}", source)
+        assert imported.status_code == 201
+        path = f"/api/models/{imported.json()['id']}"
+        assert client.patch(path, json={"filename": f"Renamed.{extension}"}).status_code == 200
+        details = client.get(path + "/details")
+        assert details.status_code == 200
+        assert details.headers["cache-control"] == "no-store"
+        assert details.json() == {"triangle_count": triangles, "dimensions": dimensions, "unit": unit}
+        assert client.delete(path).status_code == 200
+        assert client.get(path + "/details").status_code == 404
