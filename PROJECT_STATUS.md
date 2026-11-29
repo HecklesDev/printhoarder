@@ -5,7 +5,7 @@ Last updated: 2026-11-29
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
-OBJ support and configurable larger uploads are implemented locally on `codex/obj-large-uploads` from `7126871`.
+PR checks, batch imports, and Library geometry details are implemented locally on `codex/v01-workflow-and-library` from `7bcd6c3`.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one STL, 3MF, or polygonal OBJ and reports exact duplicates. Its upload limit defaults to 50 MiB and can be set from 1 to 128 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
@@ -72,12 +72,18 @@ OBJ support and configurable larger uploads are implemented locally on `codex/ob
 
 - `python -m pytest --basetemp data/obj-upload-commit-pytest` passed 51 tests on Windows. Coverage includes OBJ triangle and concave polygon geometry, index types, original bytes, duplicates, rename, delete and restore, malformed input, size configuration, and chunked oversize requests. A synthetic 250,000-face STL over 10 MiB retained its preview and thumbnail after lowering the upload limit to 1 MiB.
 - The frontend production build and Alembic schema check passed. Docker Compose resolved 50 MiB by default and a 96 MiB override. Edge used a 12 MiB limit on an isolated catalog. It rejected a 13 MiB selection before upload, imported an 11 MiB synthetic OBJ, displayed its thumbnail and rotatable preview, and reported an exact duplicate. The stored SHA-256 matched the upload and browser requests stayed local.
-- OBJ previews show polygon geometry in one color. Companion MTL and textures stay with the source model. Very dense meshes use sampled thumbnails. Docker Desktop currently serves `7126871`.
+- OBJ previews show polygon geometry in one color. Companion MTL and textures stay with the source model. Very dense meshes use sampled thumbnails.
+
+## PR checks, batch import, and Library details verification
+
+- `python -m pytest --basetemp data/v01-workflow-commit-pytest` passed 54 tests on Windows. The same suite passed in a Linux x86-64 Docker build. New coverage verifies dimensions, triangle counts, format units, and rejection of deleted, modified, missing, or out-of-storage files.
+- The frontend production build and `docker compose config --quiet` passed. The workflow YAML parsed and targets pull requests into `development`. The first hosted GitHub Actions run is pending publication of the branch and creation of its pull request.
+- Edge at 360 px verified the multi-file picker, drag-and-drop, continued processing after errors, duplicate feedback, per-file size checks, and retry. It verified OBJ and 3MF Details with WebGL disabled and without external requests. The batch sends sequential uploads. Geometry measurements are computed on demand. Docker Desktop serves `7bcd6c3`.
 
 ## Next session
-1. Push `codex/obj-large-uploads` and review it for merge into `development`.
+1. Push `codex/v01-workflow-and-library` and verify the first hosted Checks run on its pull request.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Expand within v0.1 scope to recovery and metadata.
+3. Continue v0.1 storage recovery and metadata work.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.

@@ -5,6 +5,7 @@ import {
 } from './api'
 import { Panel } from './components'
 import { DeleteModelDialog } from './DeleteModelDialog'
+import { ModelDetails } from './ModelDetails'
 import { ModelPreview } from './ModelPreview'
 
 function ModelThumbnail({ id }: { id: number }) {
@@ -38,6 +39,7 @@ export function Library() {
   const [renameError, setRenameError] = useState('')
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState<Model>()
+  const [details, setDetails] = useState<Model>()
   const [deleting, setDeleting] = useState<Model>()
   const [showDeleted, setShowDeleted] = useState(false)
   const [restoring, setRestoring] = useState<number>()
@@ -290,6 +292,13 @@ export function Library() {
                         <button
                           className="secondary"
                           type="button"
+                          aria-haspopup="dialog"
+                          aria-label={`Details for ${model.current_filename}`}
+                          onClick={() => setDetails(model)}
+                        >Details</button>
+                        <button
+                          className="secondary"
+                          type="button"
                           aria-label={`Rename ${model.current_filename}`}
                           disabled={renaming}
                           onClick={() => {
@@ -320,6 +329,7 @@ export function Library() {
         </ul>
       )}
       {preview && <ModelPreview model={preview} onClose={() => setPreview(undefined)} />}
+      {details && <ModelDetails model={details} onClose={() => setDetails(undefined)} />}
       {deleting && (
         <DeleteModelDialog
           title={`Delete ${deleting.current_filename}?`}

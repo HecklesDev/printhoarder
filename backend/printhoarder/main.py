@@ -24,6 +24,7 @@ from .library import (
     rename_model,
     set_model_deleted,
 )
+from .mesh_details import MeshDetails, measure_mesh
 from .model_files import preview_mesh, validate_filename
 from .purge import ActiveModelSelected, PurgeResult, purge_models
 from .thumbnails import get_thumbnail
@@ -130,6 +131,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
         return Response(mesh, media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
+
+    def model_details(model_id: int) -> MeshDetails:
+        model_format, data = stored_model(model_id)
+        return measure_mesh(data, model_format)
+
+    @app.get("/api/models/{model_id}/details", dependencies=[Depends(require_catalog)])
+    async def details(model_id: int, response: Response) -> MeshDetails:
+        response.headers["Cache-Control"] = "no-store"
+        async with model_slots:
+            try:
+                return await run_in_threadpool(model_details, model_id)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
 
     def model_thumbnail(model_id: int) -> bytes:
         model_format, data = stored_model(model_id)
