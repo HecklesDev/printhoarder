@@ -54,6 +54,8 @@ The container runs as UID and GID `10001`. To use a host directory or a host-mou
 
 Make the storage choice before importing models. If you later move the library, stop the app and copy the managed model tree and SQLite catalog together. Keep the named volumes during routine updates and recreation. Removing them deletes the data they contain.
 
+Use the local backup commands to snapshot the catalog and original files. The recovery procedure restores into a new directory that the existing stack can open. [Backup and restore guide](backup.md)
+
 ## Verify persistence with a synthetic STL
 
 Run this from the Docker host, using the stack's actual URL if you changed the bind address or port. Use a fresh test library or choose a unique filename if you already have a `dockge-smoke.stl` entry.

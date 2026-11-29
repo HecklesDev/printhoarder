@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from io import BytesIO
+import json
 from pathlib import Path
 from struct import pack, unpack_from
 from urllib.parse import quote
@@ -15,6 +16,7 @@ from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from printhoarder import purge
+from printhoarder.backup import create_backup, restore_backup, verify_backup
 from printhoarder.catalog import CatalogModel
 from printhoarder.config import DEFAULT_UPLOAD_MIB, MIB, Settings
 from printhoarder.main import create_app
@@ -509,7 +511,7 @@ def test_invalid_3mf_leaves_no_files(configured, archive, error):
     ("MAX_ENTRIES", 2, "package entry limit"),
     ("MAX_EXPANDED_BYTES", 32, "expanded 3MF archive"),
     ("MAX_XML_BYTES", 300, "expanded 3MF model XML"),
-    ("MAX_TRIANGLES", 3, "exceeds 200,000 triangles"),
+    ("MAX_TRIANGLES", 3, "exceeds 3 triangles"),
 ])
 def test_3mf_package_limits(configured, monkeypatch, constant, limit, error):
     settings, migration = configured
@@ -790,3 +792,100 @@ def test_model_details_measure_geometry_and_report_known_units(configured, exten
         assert details.json() == {"triangle_count": triangles, "dimensions": dimensions, "unit": unit}
         assert client.delete(path).status_code == 200
         assert client.get(path + "/details").status_code == 404
+
+
+def test_large_multicolor_3mf_imports_past_the_previous_xml_and_triangle_limits(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    materials = ('<basematerials id="2"><base name="red" displaycolor="#FF0000"/>'
+                 '<base name="green" displaycolor="#00FF00"/><base name="blue" displaycolor="#0000FF"/></basematerials>')
+    face = '<triangle v1="0" v2="2" v3="1" pid="2" p1="0" p2="1" p3="2"/>\n'
+    faces = 450_000
+    model = three_mf_model(materials + MESH_OBJECT.replace('<triangle v1="0" v2="2" v3="1"/>', face * faces))
+    assert len(model.encode()) > 24 * MIB
+    source = three_mf_package(model)
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, "Large multicolor.3mf", source)
+        assert imported.status_code == 201, imported.text
+        details = client.get(f"/api/models/{imported.json()['id']}/details")
+        assert details.json() == {"triangle_count": faces + 3, "dimensions": [2, 3, 1], "unit": "mm"}
+    stored, = settings.storage_dir.glob("*/original.3mf")
+    assert stored.read_bytes() == source
+
+
+def test_backup_restores_catalog_states_and_originals_into_a_new_library(configured, tmp_path):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    source_3mf = three_mf_package(three_mf_model())
+    backup = tmp_path / "verified backup"
+    with TestClient(create_app(settings)) as client:
+        model = upload(client, "Original.3mf", source_3mf).json()
+        rename = client.patch(f"/api/models/{model['id']}", json={"filename": "Renamed.3mf"}).json()
+        trashed = upload(client, "Deleted.stl", BINARY_STL).json()
+        assert client.delete(f"/api/models/{trashed['id']}").status_code == 200
+        pending = upload(client, "Pending.obj", OBJ_TRIANGLE).json()
+        assert client.delete(f"/api/models/{pending['id']}").status_code == 200
+        engine = create_engine(settings.database_url)
+        try:
+            with Session(engine) as session:
+                record = session.get(CatalogModel, pending["id"])
+                (settings.storage_dir / record.storage_path).unlink()
+                record.purge_pending = True
+                session.commit()
+        finally:
+            engine.dispose()
+        assert client.get(f"/api/models/{model['id']}/thumbnail").status_code == 200
+        assert create_backup(settings, backup) == (3, 2)
+        assert client.get("/api/models").json() == [rename]
+
+    assert set(item.name for item in backup.iterdir()) == {"backup.json", "catalog.sqlite3", "library"}
+    assert verify_backup(backup) == (3, 2)
+    restored_location = tmp_path / "restored data"
+    assert restore_backup(backup, restored_location) == (3, 2)
+    with pytest.raises(FileExistsError):
+        restore_backup(backup, restored_location)
+    with TestClient(create_app(Settings(restored_location))) as restored:
+        assert restored.get("/api/models").json() == [rename]
+        recoverable = {row["id"]: row for row in restored.get("/api/models?deleted=true").json()}
+        assert recoverable[trashed["id"]] == trashed
+        assert recoverable[pending["id"]]["purge_pending"] is True
+        assert restored.get(f"/api/models/{model['id']}/details").status_code == 200
+        assert restored.post(f"/api/models/{trashed['id']}/restore").status_code == 200
+        assert restored.get(f"/api/models/{trashed['id']}/preview").content == BINARY_STL
+    original, = (restored_location / "library").glob("*/original.3mf")
+    assert original.read_bytes() == source_3mf
+
+
+def test_backup_rejects_modified_originals_and_unsafe_catalog_paths(configured, tmp_path):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    backup, destination = tmp_path / "backup", tmp_path / "new-library"
+    outside = tmp_path / "outside.stl"
+    outside.write_bytes(ASCII_STL)
+    with TestClient(create_app(settings)) as client:
+        assert upload(client, "Safe.stl").status_code == 201
+        assert create_backup(settings, backup) == (1, 1)
+    copied, = (backup / "library").glob("*/original.stl")
+    copied.write_bytes(ASCII_STL.replace(b"triangle", b"TRIANGLE"))
+    with pytest.raises(ValueError, match="catalog hash"):
+        verify_backup(backup)
+    with pytest.raises(ValueError, match="catalog hash"):
+        restore_backup(backup, destination)
+    assert not destination.exists()
+
+    catalog = backup / "catalog.sqlite3"
+    engine = create_engine(Settings(backup).database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("UPDATE catalog_models SET storage_path = '../outside.stl'"))
+    finally:
+        engine.dispose()
+    with pytest.raises(ValueError, match="manifest hash"):
+        verify_backup(backup)
+    manifest = backup / "backup.json"
+    info = json.loads(manifest.read_text())
+    info["catalog_sha256"] = sha256(catalog.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps(info))
+    with pytest.raises(ValueError, match="unsafe model path"):
+        restore_backup(backup, destination)
+    assert not destination.exists() and outside.read_bytes() == ASCII_STL

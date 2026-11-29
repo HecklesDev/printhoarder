@@ -24,7 +24,7 @@ The local foundation includes STL, 3MF, and OBJ import and Library workflows. Th
 ## 3MF archive handling
 
 - The 3MF reader follows the package root model relationship and resolves build items, components, and same-package Production model references. It applies placement transforms and scales coordinates to millimeters for rendering. The original package, including slicer settings, is stored byte for byte. [3MF Core specification](https://3mf.io/spec/core-v1-3-0/) and [3MF Production extension](https://3mf.io/wp-content/uploads/sites/55/2025/02/3MF_Production_Extension_v1_1_2.pdf)
-- Archive parsing rejects unsafe paths, encrypted or linked members, XML DTDs, external model targets, unsupported required extensions, and cyclic assemblies. Limits cover ZIP entries and expansion, parsed XML, assembly depth, instances, and assembled triangles.
+- The reader streams model XML and discards processed elements. Vertices and faces are stored in packed arrays. Archive parsing rejects unsafe paths, encrypted or linked members, XML DTDs, external model targets, unsupported required extensions, and cyclic assemblies. Limits cover ZIP expansion, XML bytes, structure, mesh records, objects, assembly depth, references, and assembled triangles.
 
 ## OBJ mesh handling
 
@@ -64,7 +64,9 @@ The FastAPI, React/TypeScript and SQLite foundation runs without containers. Thr
 - Future provider interface: configurable AI endpoint, no AI required; local inference preferred, opt-in external providers later.
 
 ## Storage and portability
-Keep SQLite on a local filesystem of the application host; do not share a live SQLite file across SMB clients. Model storage can be a local folder or mounted NAS path. Keep original filenames and provenance in catalog; use relative paths under configurable roots. Never follow unsafe archive paths, overwrite on rename, or assume STL units. Preserve 3MF settings and OBJ companion assets where present; define explicit unsupported cases before claiming support. Use one writer per library and plan consistent backup/restore and migration of database plus assets. No direct shared-database desktop access; future clients use the server API.
+Keep SQLite on a local filesystem of the application host; do not share a live SQLite file across SMB clients. Model storage can be a local folder or mounted NAS path. Keep original filenames and provenance in catalog; use relative paths under configurable roots. Never follow unsafe archive paths, overwrite on rename, or assume STL units. Preserve 3MF settings and OBJ companion assets where present; define explicit unsupported cases before claiming support. Use one writer per library. No direct shared-database desktop access; future clients use the server API.
+
+The backup command holds an immediate SQLite transaction while it snapshots the catalog and copies referenced files. The backup manifest records the catalog SHA-256 and counts. Verify and restore check the catalog revision, path safety, file sizes, and original hashes. Restore writes only to a new directory and preserves catalog states, including interrupted permanent deletes. Docker can open the recovered directory through Compose environment settings. [Backup and restore guide](docs/backup.md)
 
 ## Security and deployment
 Default to trusted local access; authentication and authorization requirements must be addressed before exposing a network service beyond a trusted single-user environment. No public exposure by default. Use bounded uploads, safe path validation, least privilege and no secrets in logs. Document LAN risk and deployment boundaries.

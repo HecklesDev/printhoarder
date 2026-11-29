@@ -5,7 +5,7 @@ Last updated: 2026-11-29
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
-PR checks, batch imports, and Library geometry details are implemented locally on `codex/v01-workflow-and-library` from `7bcd6c3`.
+Library backup, verification, restore, and support for larger 3MF meshes are implemented locally on `codex/library-backup-large-3mf` from `c62b0a0`.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one STL, 3MF, or polygonal OBJ and reports exact duplicates. Its upload limit defaults to 50 MiB and can be set from 1 to 128 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
@@ -54,7 +54,7 @@ PR checks, batch imports, and Library geometry details are implemented locally o
 
 - `python -m pytest --basetemp data/3mf-commit-pytest` passed 33 tests on Windows. Added coverage for core meshes, placed assemblies, units, Production references, geometry thumbnails and previews, exact archive and slicer settings preservation, rename, duplicates, package limits, and malformed or unsafe files.
 - The frontend production build passed. Docker Desktop rebuilt and replaced the existing container with its catalog and model volumes, leaving one PrintHoarder container. Edge verified 3MF import, thumbnail display, rotation in the interactive preview, duplicate and malformed-file messages, and continued STL thumbnail availability. The stored archive's SHA-256 and its embedded slicer settings matched the uploaded fixture.
-- 3MF previews show geometry in a uniform color. Testing used synthetic archives. Format limits include 96 MiB expanded, 24 MiB parsed XML, and 200,000 assembled triangles. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
+- 3MF previews show geometry in a uniform color. Testing used synthetic archives. Unsupported required extensions, encrypted packages, and builds without mesh geometry are rejected.
 
 ## Library deletion verification
 
@@ -78,18 +78,24 @@ PR checks, batch imports, and Library geometry details are implemented locally o
 
 - `python -m pytest --basetemp data/v01-workflow-commit-pytest` passed 54 tests on Windows. The same suite passed in a Linux x86-64 Docker build. New coverage verifies dimensions, triangle counts, format units, and rejection of deleted, modified, missing, or out-of-storage files.
 - The frontend production build and `docker compose config --quiet` passed. The workflow YAML parsed and targets pull requests into `development`. The first hosted GitHub Actions run is pending publication of the branch and creation of its pull request.
-- Edge at 360 px verified the multi-file picker, drag-and-drop, continued processing after errors, duplicate feedback, per-file size checks, and retry. It verified OBJ and 3MF Details with WebGL disabled and without external requests. The batch sends sequential uploads. Geometry measurements are computed on demand. Docker Desktop serves `7bcd6c3`.
+- Edge at 360 px verified the multi-file picker, drag-and-drop, continued processing after errors, duplicate feedback, per-file size checks, and retry. It verified OBJ and 3MF Details with WebGL disabled and without external requests. The batch sends sequential uploads. Geometry measurements are computed on demand.
+
+## Larger 3MF and backup verification
+
+- `python -m pytest --basetemp data/backup-large-3mf-commit-pytest` passed 57 tests on Windows. The same suite passed in a Linux x86-64 Docker build. A synthetic multicolor 3MF with over 24 MiB of model XML and 450,003 triangles imported and retained its original bytes and measured geometry. The reader now streams XML and stores mesh records in packed arrays, with separate limits of 256 MiB of parsed XML, 512 MiB expanded package data, and 2,000,000 assembled triangles.
+- Backup round-trip tests preserved original files, renamed catalog entries, and deleted and pending purge states. Verification rejected altered data and unsafe paths, and restore refused an existing destination. The create, verify, and restore commands passed on Linux and Windows. The recovered Windows fixture produced a PNG thumbnail and the full 450,003-triangle preview mesh. Compose validated the default and optional restored paths on the existing project.
+- Backups and restores run through the local command line. The backup covers referenced originals and catalog records. Restoration targets a new directory and requires a matching catalog revision. The current Docker Desktop deployment serves `c62b0a0`.
 
 ## Next session
-1. Push `codex/v01-workflow-and-library` and verify the first hosted Checks run on its pull request.
+1. Push `codex/library-backup-large-3mf` and verify its hosted checks before merging into `development`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
-3. Continue v0.1 storage recovery and metadata work.
+3. Continue storage recovery and metadata work within v0.1.
 
 ## Deferred
 Dedicated AI server assembly/setup, optional AI integration, online provenance lookup, NAS scanning, desktop installers and public release.
 
 ## Open items
-Native macOS and Linux, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Duplicate detection compares exact file bytes by SHA-256. Crash recovery for unreferenced copies, multipart and batch imports, backup/restore, branding finalization, trademark clearance, and licensing remain open.
+Native macOS and complete native Linux deployment, ARM64, Dockge, and mounted NAS storage remain unverified. Keep the SQLite data directory on a local disk. The app is intended for trusted local use. The STL check validates file structure without testing mesh printability. Duplicate detection compares exact file bytes by SHA-256. Crash recovery for unreferenced copies, multipart imports, branding finalization, trademark clearance, and licensing remain open.
 
 ## Handoff rule
 At each session end, record branch/commit, completed work, test commands/results, known issues and next action here; commit and push reviewed changes to the relevant branch.
