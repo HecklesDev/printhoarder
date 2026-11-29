@@ -62,7 +62,7 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 
 ## Import and organize a model
 
-1. In **Import**, drop or browse for one or more `.stl`, `.3mf`, or `.obj` files and select **Import files**. The page shows the server’s upload limit, which defaults to 50 MiB per file. The batch shows the result for each file and lets you retry failed uploads. Leaving the page stops the remaining batch.
+1. In **Import**, drop or browse for one or more `.stl`, `.3mf`, or `.obj` files and select **Import files**. The page shows the effective per-file upload limit. The batch shows the result for each file and lets you retry failed uploads. Leaving the page stops the remaining batch.
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **Details** to see triangle count and X × Y × Z dimensions. 3MF dimensions are in millimeters. STL and OBJ dimensions are shown with units unspecified. Select **3D preview** to rotate and zoom the model.
@@ -87,11 +87,11 @@ Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the bac
 | --- | --- | --- |
 | `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3` and the thumbnail cache. Use a local disk. |
 | `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Managed model storage directory. Use a local folder or a mounted NAS path. |
-| `PRINTHOARDER_MAX_UPLOAD_MIB` | `50` | Per-file upload limit in MiB. Set a whole number from 1 to 128. |
+| `PRINTHOARDER_MAX_UPLOAD_MIB` | `500` in Compose, `50` for native runs | Per-file upload limit in MiB. Set a whole number from 1 to 500. |
 
 Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
 
-Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or in the Compose project’s `.env` for Docker. Restart the native backend or run `docker compose up -d --wait` after changing the setting. Previously imported files remain viewable if you lower the limit.
+Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or in the Compose project’s `.env` for Docker. Restart the native backend or run `docker compose up -d --wait` after changing the setting. The server holds uploads in memory during validation. Each format also has its own validation limits. Previously imported files remain viewable if you lower the upload limit.
 
 ## Back up your library
 

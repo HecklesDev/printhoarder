@@ -36,3 +36,4 @@
 - Verified 57 backend tests on Windows and Linux, including larger 3MF geometry, backup integrity checks, and restoration of catalog states.
 - Added **Download backup** and **Restore backup** in Settings. A verified ZIP opens as a separate recovered library, and Settings can switch between libraries. Browser backups support archives under 2 GiB. The directory-based commands remain available for larger libraries.
 - Verified 61 backend tests, the frontend production build, and download, invalid archive feedback, recovery, and library switching in Edge. The Settings feature is ready for review on `codex/settings-backup-restore` before Docker Desktop deployment.
+- Raised the per-file upload ceiling and Compose default to 500 MiB. Docker Desktop imported an exact 500 MiB synthetic 3MF in isolated storage, served its preview and thumbnail, and rejected a request one byte over the limit. The live deployment uses one replacement container with the existing volumes.

@@ -4,7 +4,7 @@ services:
     environment:
       PRINTHOARDER_DATA_DIR: "${PRINTHOARDER_COMPOSE_DATA_DIR:-/var/lib/printhoarder/catalog}"
       PRINTHOARDER_STORAGE_DIR: "${PRINTHOARDER_COMPOSE_STORAGE_DIR:-/var/lib/printhoarder/models}"
-      PRINTHOARDER_MAX_UPLOAD_MIB: "${PRINTHOARDER_MAX_UPLOAD_MIB:-50}"
+      PRINTHOARDER_MAX_UPLOAD_MIB: "${PRINTHOARDER_MAX_UPLOAD_MIB:-500}"
     restart: unless-stopped
     read_only: true
     cap_drop:

@@ -7,7 +7,7 @@ from sqlalchemy import URL
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MIB = 1024 * 1024
 DEFAULT_UPLOAD_MIB = 50
-MAX_UPLOAD_MIB = 128
+MAX_UPLOAD_MIB = 500
 UPLOAD_SETTING_ERROR = f"PRINTHOARDER_MAX_UPLOAD_MIB must be an integer from 1 to {MAX_UPLOAD_MIB}."
 
 

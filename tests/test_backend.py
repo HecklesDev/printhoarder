@@ -766,7 +766,24 @@ def test_large_stl_previews_after_the_upload_limit_is_lowered(configured, monkey
     assert original.read_bytes() == source
 
 
-@pytest.mark.parametrize("value", ["0", "129", "abc"])
+def test_configured_500_mib_upload_limit(configured, monkeypatch):
+    _, migration = configured
+    monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", "500")
+    settings = Settings.from_environment()
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/import-options").json() == {"max_upload_bytes": 500 * MIB}
+        oversized = client.post("/api/models", headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(500 * MIB + 1),
+            "X-Filename": "TooLarge.stl",
+        })
+        assert oversized.status_code == 413
+        assert "500 MiB" in oversized.json()["detail"]
+        assert client.get("/api/models").json() == []
+
+
+@pytest.mark.parametrize("value", ["0", "501", "abc"])
 def test_invalid_upload_limit_setting(monkeypatch, value):
     monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", value)
     with pytest.raises(ValueError, match="PRINTHOARDER_MAX_UPLOAD_MIB"):
