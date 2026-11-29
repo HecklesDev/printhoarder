@@ -19,7 +19,7 @@ export interface PurgeResult {
 }
 
 export function supportsModelPreview(format: string): boolean {
-  return ['stl', '3mf'].includes(format.toLowerCase())
+  return ['stl', '3mf', 'obj'].includes(format.toLowerCase())
 }
 
 export class DuplicateModelError extends Error {
@@ -74,7 +74,7 @@ async function requestJson<T>(path: string, options: RequestInit, fallback: stri
   const response = await fetch(path, options).catch(() => { throw new Error(fallback) })
   const body = await response.json().catch(() => null)
   const detail = body?.detail
-  if (response.status === 409 && ['duplicate_stl', 'duplicate_3mf'].includes(detail?.code) &&
+  if (response.status === 409 && ['duplicate_stl', 'duplicate_3mf', 'duplicate_obj'].includes(detail?.code) &&
       typeof detail.existing?.current_filename === 'string') {
     throw new DuplicateModelError(detail.existing.current_filename)
   }
@@ -111,6 +111,10 @@ export function uploadModel(file: File): Promise<Model> {
     },
     body: file,
   }, 'Import failed. Check your connection to the backend.')
+}
+
+export function fetchImportOptions(signal: AbortSignal): Promise<{ max_upload_bytes: number }> {
+  return requestJson('/api/import-options', { signal, cache: 'no-store' }, 'Upload limit is unavailable.')
 }
 
 export function renameModel(id: number, filename: string): Promise<Model> {

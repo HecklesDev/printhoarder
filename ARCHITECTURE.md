@@ -1,6 +1,6 @@
 # Architecture
 
-The local foundation includes STL and 3MF import and Library workflows. The broader v0.1.0 design follows below.
+The local foundation includes STL, 3MF, and OBJ import and Library workflows. The broader v0.1.0 design follows below.
 
 ## Implemented foundation
 
@@ -12,9 +12,9 @@ The local foundation includes STL and 3MF import and Library workflows. The broa
 
 ## Model import and catalog actions
 
-- `POST /api/models` accepts one STL or 3MF file as `application/octet-stream` with a UTF-8 percent-encoded filename in `X-Filename`. The app limits the buffered request body to 10 MiB and validates mesh geometry before writing.
+- `POST /api/models` accepts one STL, 3MF, or OBJ file as `application/octet-stream` with a UTF-8 percent-encoded filename in `X-Filename`. The configured upload limit defaults to 50 MiB and can be set from 1 to 128 MiB through `PRINTHOARDER_MAX_UPLOAD_MIB`. `GET /api/import-options` supplies the effective limit to the Import page. The app checks the declared size and streamed bytes and holds one of two model-processing slots from upload through validation and storage. Thumbnail and preview generation share these slots.
 - `GET /api/models?q=…` matches literal substrings of original and current filenames using Unicode case folding and normalization. It returns up to 100 active models, newest first. With `deleted=true`, it returns recently deleted models in deletion order, newest first. `PATCH /api/models/{id}` accepts a JSON `filename` and updates an active catalog entry. Migration `0002_current_filename` lets existing rows continue to show their original names.
-- An immediate SQLite transaction serializes the indexed SHA-256 lookup, filename check, and write. A hash matching an active model returns HTTP 409 with `detail.code` set to `duplicate_stl` or `duplicate_3mf` and the existing catalog record in `detail.existing`. The API selects the lowest matching catalog ID if the Library contains several exact copies. Existing catalog entries and stored files are preserved.
+- An immediate SQLite transaction serializes the indexed SHA-256 lookup, filename check, and write. A hash matching an active model returns HTTP 409 with `detail.code` set to `duplicate_stl`, `duplicate_3mf`, or `duplicate_obj` and the existing catalog record in `detail.existing`. The API selects the lowest matching catalog ID if the Library contains several exact copies. Existing catalog entries and stored files are preserved.
 - A new import uses an exclusively created file inside a generated directory, syncs the bytes, and commits the catalog entry. Rename leaves the stored copy, hash, and original filename intact. A failed write before commit rolls back the catalog entry and cleans up the managed copy. A crash or uncertain commit may leave an unreferenced file for manual inspection.
 - `DELETE /api/models/{id}` sets the nullable `deleted_at` column added by migration `0003_deleted_at`. `POST /api/models/{id}/restore` clears it after checking for an active filename collision. Both operations are safe to retry. Deleted models retain the original file and catalog ID. They are available through the deleted-model listing, and their thumbnail and preview routes return HTTP 404 until restored.
 - `POST /api/models/purge` accepts a JSON list of up to 100 selected IDs in `ids`. It rejects the entire selection if it contains an active entry. It commits the pending state for selected deleted entries before processing each original and catalog row. Migration `0004_permanent_delete` adds that state and makes the catalog generate IDs without reuse. If removal fails or stops after deleting the file, the entry stays in Recently deleted with Restore disabled and can be retried.
@@ -23,21 +23,26 @@ The local foundation includes STL and 3MF import and Library workflows. The broa
 ## 3MF archive handling
 
 - The 3MF reader follows the package root model relationship and resolves build items, components, and same-package Production model references. It applies placement transforms and scales coordinates to millimeters for rendering. The original package, including slicer settings, is stored byte for byte. [3MF Core specification](https://3mf.io/spec/core-v1-3-0/) and [3MF Production extension](https://3mf.io/wp-content/uploads/sites/55/2025/02/3MF_Production_Extension_v1_1_2.pdf)
-- Archive parsing rejects unsafe paths, encrypted or linked members, XML DTDs, external model targets, unsupported required extensions, and cyclic assemblies. Limits cover ZIP entries and expansion, parsed XML, assembly depth, instances, and assembled triangles. Import and model rendering share two worker slots per process.
+- Archive parsing rejects unsafe paths, encrypted or linked members, XML DTDs, external model targets, unsupported required extensions, and cyclic assemblies. Limits cover ZIP entries and expansion, parsed XML, assembly depth, instances, and assembled triangles.
+
+## OBJ mesh handling
+
+- The OBJ reader handles polygon faces, positive and relative indices, vertex texture and normal references, and continued lines. It triangulates simple polygons in their dominant plane and preserves the original file byte for byte. [Wavefront Advanced Visualizer OBJ specification](https://sources.debian.org/src/openscenegraph/3.6.5%2Bdfsg1-8/src/osgPlugins/obj/spec_obj.txt)
+- Rendering uses geometric positions and a uniform material. Companion MTL and textures stay with the source model. The reader rejects free-form geometry and script directives and limits statement length, face corners, mesh size, and concave triangulation work.
 
 ## Interactive model preview
 
-- `GET /api/models/{id}/preview` reads the original through its catalog ID and verifies the managed path, byte count, and SHA-256. It returns original STL bytes for STL files and a binary STL mesh generated in memory for 3MF. This keeps the existing Three.js viewer and leaves archive settings and resources in the original file.
+- `GET /api/models/{id}/preview` reads the original through its catalog ID and verifies the managed path, byte count, and SHA-256. It returns original STL bytes for STL files and generates a binary STL mesh in memory for 3MF and OBJ. The read is bounded by the catalog size and absolute storage limit, so reducing the upload setting preserves access to earlier imports.
 - The Library loads Three.js and its STL loader on demand. The WebGL 2 renderer centers and scales the mesh for display and draws on camera changes and resize. All reads stay on the app's origin. File and graphics errors appear in the preview dialog while catalog operations remain available.
 
 ## Automatic model thumbnails
 
-- `GET /api/models/{id}/thumbnail` uses the same managed-path, size, and SHA-256 checks as the 3D preview. Import validation and thumbnail rendering share the model decoders. Pillow rasterizes a shaded, orthographic 192 × 144 PNG on the CPU.
+- `GET /api/models/{id}/thumbnail` uses the same managed-path, size, and SHA-256 checks as the 3D preview. Import validation and thumbnail rendering share the model decoders. Pillow rasterizes a shaded, orthographic 192 × 144 PNG on the CPU. Meshes with more than 225,000 triangles use a bounded sample for the thumbnail.
 - Library rows load these images lazily. The backend caches successful PNGs by file SHA-256 and renderer version in the local data directory. Cached images are reused across rename and restart, and the API can still serve an image if the cache is unwritable. Thumbnails are derived files and can be regenerated.
 - The Library displays a placeholder if the model file or thumbnail is unavailable. Search, rename, and the user's 3D preview action remain available.
 
 ## Shared core
-The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js renders interactive previews and Pillow renders thumbnails for STL and 3MF. Trimesh remains a candidate for deeper model inspection. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
+The FastAPI, React/TypeScript and SQLite foundation runs without containers. Three.js renders interactive previews and Pillow renders thumbnails for STL, 3MF, and OBJ. Trimesh remains a candidate for deeper model inspection. Docker Compose is the initial deployment format. Desktop wrapper technology remains undecided (Tauri/Electron candidates).
 
 ## Container deployment
 

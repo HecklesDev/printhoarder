@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from printhoarder import purge
 from printhoarder.catalog import CatalogModel
-from printhoarder.config import Settings
+from printhoarder.config import DEFAULT_UPLOAD_MIB, MIB, Settings
 from printhoarder.main import create_app
 from printhoarder.three_mf import CORE, MODEL_RELATIONSHIP, PRODUCTION, RELATIONSHIPS
 
@@ -34,6 +34,7 @@ endsolid triangle
 BINARY_STL = b"solid binary header".ljust(80, b"\0") + pack(
     "<I12fH", 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0x8000
 )
+OBJ_TRIANGLE = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 MESH_OBJECT = """<object id="1" type="model"><mesh>
   <vertices>
     <vertex x="0" y="0" z="0"/><vertex x="2" y="0" z="0"/>
@@ -81,6 +82,7 @@ def configured(tmp_path, monkeypatch):
     storage_dir = tmp_path / "model storage"
     monkeypatch.setenv("PRINTHOARDER_DATA_DIR", str(data_dir))
     monkeypatch.setenv("PRINTHOARDER_STORAGE_DIR", str(storage_dir))
+    monkeypatch.delenv("PRINTHOARDER_MAX_UPLOAD_MIB", raising=False)
     return Settings.from_environment(), Config(str(ROOT / "backend" / "alembic.ini"))
 
 
@@ -386,11 +388,10 @@ def test_invalid_uploads_leave_no_files(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
     with TestClient(create_app(settings)) as client:
-        for name in ("../escape.stl", "nested\\escape.stl", "CON.details.stl", "wrong.obj"):
+        for name in ("../escape.stl", "nested\\escape.stl", "CON.details.stl", "wrong.ply"):
             assert upload(client, name).status_code == 422
         assert upload(client, "truncated.stl", BINARY_STL[:-1]).status_code == 422
         assert upload(client, "invalid.stl", b"solid invalid\nendsolid invalid").status_code == 422
-        assert upload(client, "large.stl", b"0" * (10 * 1024 * 1024 + 1)).status_code == 413
         assert client.get("/api/models").json() == []
         assert list(settings.storage_dir.iterdir()) == []
 
@@ -523,6 +524,7 @@ def test_3mf_package_limits(configured, monkeypatch, constant, limit, error):
 @pytest.mark.parametrize(("extension", "source"), [
     ("stl", BINARY_STL),
     ("3mf", three_mf_package(three_mf_model())),
+    ("obj", OBJ_TRIANGLE),
 ])
 def test_delete_and_restore_preserve_model_and_catalog_across_restart(configured, extension, source):
     settings, migration = configured
@@ -666,3 +668,103 @@ def test_permanent_delete_rejects_changed_files_and_preserves_shared_thumbnails(
         assert client.post("/api/models/purge", json={"ids": [first]}).json()["removed"] == [first]
         assert thumbnail.is_file()
         assert client.get(f"/api/models/{second}/preview").content == ASCII_STL
+
+
+def test_obj_import_previews_concave_faces_and_preserves_original_bytes(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    source = (
+        "\ufeff# Pièce synthétique\r\nmtllib ../../materials.mtl\r\nusemtl synthetic\r\n"
+        "v 0 0 0 1 0 0\r\nv 4 0 0\r\nv 4 4 0\r\nv 2 1 0\r\nv 0 4 0\r\nv 0 0 3\r\n"
+        "vt 0 0\r\nvn 0 0 1\r\n"
+        "f -6/1/1 -5/1/1 -4/1/1 " + "\\\r\n" + "-3/1/1 -2/1/1\r\n"
+        "f 2//1 1//1 6//1 # upright face\r\n"
+    ).encode()
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, "Concave.OBJ", source)
+        assert imported.status_code == 201, imported.text
+        model = imported.json()
+        assert model["format"] == "obj" and model["size_bytes"] == len(source)
+        route = f"/api/models/{model['id']}"
+        renamed = client.patch(route, json={"filename": "Mesh.obj"})
+        assert renamed.status_code == 200
+        assert client.patch(route, json={"filename": "Wrong.stl"}).status_code == 422
+        duplicate = upload(client, "Duplicate.obj", source)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"]["code"] == "duplicate_obj"
+        assert duplicate.json()["detail"]["existing"] == renamed.json()
+
+    with TestClient(create_app(settings)) as restarted:
+        assert restarted.get("/api/models?q=concave").json() == [renamed.json()]
+        thumbnail = restarted.get(route + "/thumbnail")
+        assert thumbnail.status_code == 200
+        with Image.open(BytesIO(thumbnail.content)) as png:
+            assert png.size == (192, 144) and png.getchannel("A").getbbox()
+        preview = restarted.get(route + "/preview")
+        assert preview.headers["content-type"] == "model/stl"
+        assert unpack_from("<I", preview.content, 80) == (4,)
+        area = 0
+        for index in range(3):
+            ax, ay, _, bx, by, _, cx, cy, _ = unpack_from("<9f", preview.content, 96 + index * 50)
+            twice_area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+            assert twice_area > 0
+            area += twice_area / 2
+        assert area == 10
+    original, = settings.storage_dir.glob("*/original.obj")
+    assert original.read_bytes() == source
+
+
+@pytest.mark.parametrize(("source", "error"), [
+    (b"v 0 0 0\np 1\n", "no polygon mesh"),
+    (OBJ_TRIANGLE.replace(b"f 1 2 3", b"f 1 2 99"), "undefined vertex"),
+    (OBJ_TRIANGLE.replace(b"f 1 2 3", b"f 1 2 3/"), "invalid vertex reference"),
+    (OBJ_TRIANGLE.replace(b"v 0 0 0", b"v 1e100 0 0"), "supported range"),
+    (OBJ_TRIANGLE + b"call sibling.obj\n", "script directives"),
+    (OBJ_TRIANGLE + b"#" + b"x" * (32 * 1024), "line limit"),
+])
+def test_invalid_obj_is_not_saved(configured, source, error):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        response = upload(client, "Invalid.obj", source)
+        assert response.status_code == 422
+        assert error in response.json()["detail"]
+        assert client.get("/api/models").json() == []
+        assert list(settings.storage_dir.iterdir()) == []
+
+
+def test_large_stl_previews_after_the_upload_limit_is_lowered(configured, monkeypatch):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    faces = 250_000
+    source = BINARY_STL[:80] + pack("<I", faces) + BINARY_STL[84:] * faces
+    assert len(source) > 10 * MIB
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/api/import-options")
+        assert response.json() == {"max_upload_bytes": DEFAULT_UPLOAD_MIB * MIB}
+        assert response.headers["cache-control"] == "no-store"
+        imported = upload(client, "Large.stl", source)
+        assert imported.status_code == 201, imported.text
+        route = f"/api/models/{imported.json()['id']}"
+
+    monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", "1")
+    smaller_limit = Settings.from_environment()
+    with TestClient(create_app(smaller_limit)) as restarted:
+        assert restarted.get("/api/import-options").json() == {"max_upload_bytes": MIB}
+        assert restarted.get(route + "/preview").content == source
+        assert restarted.get(route + "/thumbnail").status_code == 200
+        assert upload(restarted, "TooLarge.stl", source).status_code == 413
+        chunked = restarted.post("/api/models", content=iter((b"#" * MIB, b"x")), headers={
+            "content-type": "application/octet-stream", "x-filename": "Chunked.obj",
+        })
+        assert chunked.status_code == 413 and "1 MiB" in chunked.json()["detail"]
+        assert restarted.get("/api/models").json() == [imported.json()]
+    original, = settings.storage_dir.glob("*/original.stl")
+    assert original.read_bytes() == source
+
+
+@pytest.mark.parametrize("value", ["0", "129", "abc"])
+def test_invalid_upload_limit_setting(monkeypatch, value):
+    monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", value)
+    with pytest.raises(ValueError, match="PRINTHOARDER_MAX_UPLOAD_MIB"):
+        Settings.from_environment()

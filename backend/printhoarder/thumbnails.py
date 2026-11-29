@@ -1,6 +1,7 @@
 """Generate a small, local orthographic render of a verified model."""
 
 from array import array
+from collections.abc import Iterator
 from hashlib import sha256
 from io import BytesIO
 import logging
@@ -11,13 +12,14 @@ from tempfile import NamedTemporaryFile
 from PIL import Image, ImageDraw
 
 from .model_files import model_triangles
-from .stl import Point
+from .stl import Point, Triangle
 
 WIDTH, HEIGHT = 192, 144
 PADDING = 12
 CACHE_VERSION = "v1"
 MAX_PNG_BYTES = WIDTH * HEIGHT * 4 + 4096
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+MAX_THUMBNAIL_FACES = 225_000
 SIDE = 1 / sqrt(2)
 UP = 1 / sqrt(6)
 DEPTH = 1 / sqrt(3)
@@ -52,14 +54,35 @@ def _shade(a: Point, b: Point, c: Point) -> int | None:
     return round(255 * min(1, light))
 
 
+def _thumbnail_triangles(data: bytes, model_format: str) -> Iterator[Triangle]:
+    triangles = model_triangles(data, model_format)
+    # Keep the existing renderer's memory and draw time bounded on large meshes.
+    sample = array("d")
+    stride = 1
+    for index, triangle in enumerate(triangles):
+        if index >= MAX_THUMBNAIL_FACES * stride:
+            sample = array("d", (
+                sample[offset + value]
+                for offset in range(0, len(sample), 18)
+                for value in range(9)
+            ))
+            stride *= 2
+        if index % stride == 0:
+            a, b, c = triangle
+            sample.extend((*a, *b, *c))
+    for start in range(0, len(sample), 9):
+        a, b, c, d, e, f, g, h, i = sample[start:start + 9]
+        yield (a, b, c), (d, e, f), (g, h, i)
+
+
 def render_thumbnail(data: bytes, model_format: str) -> bytes:
-    # Keep projected faces in compact arrays for binary STLs near the upload limit.
+    # Keep projected faces in compact arrays.
     coordinates = array("d")
     depths = array("d")
     shades = bytearray()
     left, bottom = float("inf"), float("inf")
     right, top = -left, -bottom
-    for triangle in model_triangles(data, model_format):
+    for triangle in _thumbnail_triangles(data, model_format):
         a, b, c = (_project(point) for point in triangle)
         if not all(map(isfinite, (*a, *b, *c))):
             raise ValueError("The model coordinates exceed the thumbnail renderer's range.")

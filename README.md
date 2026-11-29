@@ -14,7 +14,7 @@ PrintHoarder aims to make scattered 3D model collections easy to browse, identif
 - Optional internet lookup and remote AI must be explicitly configurable; never transmit private model data without permission.
 
 ## Status
-The v0.1.0 foundation runs locally and includes single-file STL and 3MF import with exact duplicate detection, filename search, catalog rename, recoverable deletion, automatic thumbnails, and an interactive 3D preview. The v0.1.0 release remains in development.
+The v0.1.0 foundation runs locally and includes single-file STL, 3MF, and OBJ import with exact duplicate detection, filename search, catalog rename, recoverable deletion, automatic thumbnails, and an interactive 3D preview. The v0.1.0 release remains in development.
 
 ## Run with Docker Compose
 
@@ -62,7 +62,7 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 
 ## Import and organize a model
 
-1. In **Import**, choose one ASCII or binary `.stl` file or one `.3mf` archive up to 10 MiB, then select **Import model**.
+1. In **Import**, choose one `.stl`, `.3mf`, or `.obj` file and select **Import model**. The page shows the server’s upload limit. The default is 50 MiB per file.
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
@@ -73,11 +73,13 @@ PrintHoarder stores a byte-for-byte copy in its managed storage directory and re
 
 If you import a model file with bytes identical to an active Library entry, PrintHoarder shows that entry's current name and keeps the existing copy. This also catches a copy saved under a different filename. Names can be reused after deletion. If an active entry uses a deleted model's name, free the name before restoring the deleted entry.
 
-Thumbnails are generated locally as STL and 3MF rows come into view. Large models may take a few seconds the first time. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses WebGL 2. Thumbnails, search, and rename are available without WebGL.
+Thumbnails are generated locally as model rows come into view. Very dense meshes use sampled thumbnails. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses the full mesh and requires WebGL 2. Thumbnails, search, and rename are available without WebGL.
 
 3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 96 MiB expanded archive data, 24 MiB of model XML, and 200,000 assembled triangles.
 
-## Configure local paths
+OBJ import supports a single polygon mesh file with up to 2,000,000 vertices and 2,000,000 triangles after triangulation. OBJ thumbnails and previews show geometry in a uniform color. Keep any companion MTL and texture files alongside your source OBJ for use in other apps.
+
+## Configure storage and uploads
 
 Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the backend terminal before running Alembic and Uvicorn. Absolute paths are recommended. Relative overrides resolve from the current working directory.
 
@@ -85,8 +87,11 @@ Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the bac
 | --- | --- | --- |
 | `PRINTHOARDER_DATA_DIR` | Repository `data/` | Local directory for `catalog.sqlite3` and the thumbnail cache. Use a local disk. |
 | `PRINTHOARDER_STORAGE_DIR` | `library/` inside the data directory | Managed model storage directory. Use a local folder or a mounted NAS path. |
+| `PRINTHOARDER_MAX_UPLOAD_MIB` | `50` | Per-file upload limit in MiB. Set a whole number from 1 to 128. |
 
 Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
+
+Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or in the Compose project’s `.env` for Docker. Restart the native backend or run `docker compose up -d --wait` after changing the setting. Previously imported files remain viewable if you lower the limit.
 
 ## Verify and build
 
