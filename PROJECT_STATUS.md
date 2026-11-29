@@ -1,11 +1,11 @@
 # Project status
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
-Recoverable Library deletion is implemented locally on `codex/library-delete` from `4c619f5`.
+Bulk permanent deletion is implemented locally on `codex/library-permanent-delete` from `4d890cc`.
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one ASCII or binary STL or a supported 3MF archive up to 10 MiB and reports exact duplicates. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
@@ -60,10 +60,16 @@ Recoverable Library deletion is implemented locally on `codex/library-delete` fr
 
 - `python -m pytest --basetemp data/library-delete-commit-pytest` passed 36 tests on Windows. New coverage includes STL and 3MF deletion and restore across restart, original bytes, thumbnails and previews after restoration, retries, re-import, and filename conflicts.
 - Alembic upgraded an isolated catalog from `0002_current_filename` to `0003_deleted_at` and reported no schema differences. The frontend production build passed. Headless Edge at 360 px verified delete confirmation, keyboard cancellation and focus, catalog error feedback, persistence across page reload, a restore conflict and retry, and the restored thumbnail through the production web entry point.
-- Deleted models remain recoverable in **Recently deleted** and still use storage. The current Docker Desktop deployment is `4c619f5`.
+- Deleted models remain recoverable in **Recently deleted** and still use storage.
+
+## Bulk permanent deletion verification
+
+- `python -m pytest --basetemp data/permanent-delete-commit-pytest` passed 39 tests on Windows. New coverage verifies selected originals leave storage, active and unselected models are protected, shared thumbnails survive, altered files are retained, and interrupted deletions can be retried across restart without reusing catalog IDs.
+- Alembic upgraded an isolated catalog from `0003_deleted_at` to `0004_permanent_delete`, and `check` reported no schema differences. The frontend production build passed. Edge at 360 px verified individual and filtered select-all, keyboard cancel and focus, removal of a selected STL and 3MF, and restoration of the unselected STL. Only the unselected file remained in isolated storage.
+- Selections are limited to the models shown in Recently deleted, up to 100 per request. The app reports failures per model and supports retry. Docker Desktop currently serves `4d890cc`.
 
 ## Next session
-1. Push `codex/library-delete` and review it for merge into `development`.
+1. Push `codex/library-permanent-delete` and review it for merge into `development`.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
 3. Expand within v0.1 scope to OBJ, recovery, and metadata.
 

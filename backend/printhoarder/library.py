@@ -5,7 +5,7 @@ from os import fsync
 from pathlib import Path
 from tempfile import mkdtemp
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Engine, func, or_, select, text
 from sqlalchemy.orm import Session
 
@@ -23,12 +23,17 @@ class ModelNotFound(Exception):
     pass
 
 
+class ModelPurgePending(Exception):
+    pass
+
+
 class ModelRecord(BaseModel):
     id: int
     original_filename: str
     current_filename: str
     format: str
     size_bytes: int
+    purge_pending: bool = Field(default=False, exclude_if=lambda pending: not pending)
 
     @classmethod
     def from_model(cls, model: CatalogModel) -> "ModelRecord":
@@ -38,6 +43,7 @@ class ModelRecord(BaseModel):
             current_filename=model.current_filename or model.original_filename,
             format=model.format,
             size_bytes=model.size_bytes,
+            purge_pending=model.purge_pending,
         )
 
 
@@ -153,6 +159,8 @@ def set_model_deleted(engine: Engine, model_id: int, *, deleted: bool) -> ModelR
         if deleted and model.deleted_at is None:
             model.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
         elif not deleted and model.deleted_at is not None:
+            if model.purge_pending:
+                raise ModelPurgePending
             _check_name(session, record.current_filename)
             model.deleted_at = None
         session.commit()

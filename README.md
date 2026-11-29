@@ -66,7 +66,8 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
 4. Select **3D preview** next to a model. Drag to rotate, scroll or pinch to zoom, or use the buttons below the model. **Reset view** returns to the initial angle and zoom.
-5. Select **Delete** and confirm to move a model to **Recently deleted**. Select **Restore** there to return it to the Library. PrintHoarder keeps the original file, so deleted models still use disk space.
+5. Select **Delete** and confirm to move a model to **Recently deleted**. Select **Restore** there to return it to the Library.
+6. In **Recently deleted**, check individual models or use **Select all shown** to select the current search results. Choose **Permanently delete** and confirm to free the space used by those files. This removes PrintHoarder’s stored copies and their catalog entries irreversibly.
 
 PrintHoarder stores a byte-for-byte copy in its managed storage directory and records its SHA-256 hash and original filename. Rename changes the filename displayed in the catalog. Existing Phase 1 catalogs can be upgraded with the same Alembic startup command.
 

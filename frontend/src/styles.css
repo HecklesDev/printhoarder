@@ -85,6 +85,8 @@
   .form-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
   .panel .form-error { color: var(--error); }
   .library-view { margin-top: .75rem; }
+  .purge-toolbar { margin-top: 1rem; }
+  .panel .select-deleted { display: inline-flex; align-items: center; gap: .4rem; margin: 0; }
   .models { list-style: none; padding: 0; margin: 1rem 0 0; }
   .models li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem 1rem; border-top: 1px solid var(--border); padding: .6rem 0; overflow-wrap: anywhere; }
   .model-summary { display: flex; align-items: center; gap: .75rem; min-width: 0; max-width: 100%; }

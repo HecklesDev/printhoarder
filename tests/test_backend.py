@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
+from printhoarder import purge
 from printhoarder.catalog import CatalogModel
 from printhoarder.config import Settings
 from printhoarder.main import create_app
@@ -575,3 +576,93 @@ def test_deleted_model_can_be_reimported_and_restore_preserves_name_conflicts(co
         assert client.get("/api/models").json() == [first]
         assert client.get("/api/models", params={"deleted": True}).json() == [second]
     assert [model.read_bytes() for model in settings.storage_dir.glob("*/original.stl")] == [ASCII_STL, ASCII_STL]
+
+
+def test_permanent_delete_removes_only_selected_trash_models_and_never_reuses_ids(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        kept = upload(client, "Kept.stl", ASCII_STL.replace(b"triangle", b"kept")).json()["id"]
+        unselected = upload(client, "Unselected.stl", BINARY_STL).json()["id"]
+        stl = upload(client, "Selected.stl").json()["id"]
+        three_mf = upload(client, "Selected.3mf", three_mf_package(three_mf_model())).json()["id"]
+        assert client.get(f"/api/models/{stl}/thumbnail").status_code == 200
+        for model_id in (unselected, stl, three_mf):
+            assert client.delete(f"/api/models/{model_id}").status_code == 200
+        assert client.post("/api/models/purge", json={"ids": [stl, kept]}).status_code == 409
+        assert client.post("/api/models/purge", json={"ids": [True]}).status_code == 422
+        assert client.post("/api/models/purge", content=f'{{"ids":[{stl}]}}').status_code == 422
+        assert not any(row.get("purge_pending") for row in client.get("/api/models?deleted=true").json())
+        assert len(list(settings.storage_dir.glob("*/original.*"))) == 4
+
+        selection = {"ids": [stl, three_mf, stl]}
+        assert client.post("/api/models/purge", json=selection).json() == {"removed": [stl, three_mf], "failed": []}
+        assert client.get("/api/models?deleted=true").json()[0]["id"] == unselected
+        assert client.get("/api/models").json()[0]["id"] == kept
+        assert client.post(f"/api/models/{stl}/restore").status_code == 404
+        assert not list((settings.data_dir / "thumbnails").rglob("*.png"))
+        assert {file.read_bytes() for file in settings.storage_dir.glob("*/original.*")} == {
+            ASCII_STL.replace(b"triangle", b"kept"), BINARY_STL,
+        }
+
+    command.downgrade(migration, "0003_deleted_at")
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as restarted:
+        replacement = upload(restarted, "Selected.stl").json()["id"]
+        assert replacement > three_mf
+        assert restarted.post("/api/models/purge", json=selection).json() == {"removed": [stl, three_mf], "failed": []}
+        assert restarted.get(f"/api/models/{replacement}/preview").content == ASCII_STL
+
+
+def test_permanent_delete_can_retry_after_original_was_removed(configured, monkeypatch):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        first = upload(client, "Interrupted.stl").json()["id"]
+        second = upload(client, "Finished.stl", BINARY_STL).json()["id"]
+        for model_id in (first, second):
+            assert client.delete(f"/api/models/{model_id}").status_code == 200
+
+        remove_original = purge._remove_original
+
+        def simulate_interruption(storage_dir, model):
+            remove_original(storage_dir, model)
+            if model.id == first:
+                raise OSError("simulated interruption after removing the original")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(purge, "_remove_original", simulate_interruption)
+            result = client.post("/api/models/purge", json={"ids": [first, second]}).json()
+        assert result["removed"] == [second]
+        assert [failure["id"] for failure in result["failed"]] == [first]
+        assert not list(settings.storage_dir.iterdir())
+
+    with TestClient(create_app(settings)) as restarted:
+        pending, = restarted.get("/api/models?deleted=true").json()
+        assert pending["id"] == first and pending["purge_pending"] is True
+        assert restarted.post(f"/api/models/{first}/restore").status_code == 409
+        assert restarted.post("/api/models/purge", json={"ids": [first, second]}).json() == {
+            "removed": [first, second], "failed": [],
+        }
+        assert restarted.get("/api/models?deleted=true").json() == []
+
+
+def test_permanent_delete_rejects_changed_files_and_preserves_shared_thumbnails(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        first = upload(client, "Original.stl").json()["id"]
+        assert client.get(f"/api/models/{first}/thumbnail").status_code == 200
+        original, = settings.storage_dir.glob("*/original.stl")
+        thumbnail, = (settings.data_dir / "thumbnails").rglob("*.png")
+        assert client.delete(f"/api/models/{first}").status_code == 200
+        second = upload(client, "Duplicate.stl").json()["id"]
+        changed = ASCII_STL.replace(b"triangle", b"changedx")
+        original.write_bytes(changed)
+        result = client.post("/api/models/purge", json={"ids": [first]}).json()
+        assert result["removed"] == [] and result["failed"][0]["id"] == first
+        assert original.read_bytes() == changed
+        original.write_bytes(ASCII_STL)
+        assert client.post("/api/models/purge", json={"ids": [first]}).json()["removed"] == [first]
+        assert thumbnail.is_file()
+        assert client.get(f"/api/models/{second}/preview").content == ASCII_STL
