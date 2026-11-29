@@ -22,3 +22,4 @@ class CatalogModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=lambda: datetime.now(timezone.utc).replace(tzinfo=None)
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime)

@@ -78,8 +78,9 @@ async function requestJson<T>(path: string, options: RequestInit, fallback: stri
   return body
 }
 
-export function fetchModels(query: string, signal: AbortSignal): Promise<Model[]> {
+export function fetchModels(query: string, signal: AbortSignal, deleted = false): Promise<Model[]> {
   const params = new URLSearchParams({ q: query })
+  if (deleted) params.set('deleted', 'true')
   return requestJson(`/api/models?${params}`, { signal, cache: 'no-store' }, 'Catalog unavailable.')
 }
 
@@ -112,4 +113,18 @@ export function renameModel(id: number, filename: string): Promise<Model> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ filename }),
   }, 'Rename failed. Enter a valid model filename and check your connection.')
+}
+
+export function deleteModel(id: number): Promise<Model> {
+  return requestJson(`/api/models/${id}`, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(15000),
+  }, 'Could not delete the model. Check your connection and try again.')
+}
+
+export function restoreModel(id: number): Promise<Model> {
+  return requestJson(`/api/models/${id}/restore`, {
+    method: 'POST',
+    signal: AbortSignal.timeout(15000),
+  }, 'Could not restore the model. Check your connection and try again.')
 }

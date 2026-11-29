@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from hashlib import sha256
 import logging
 from os import fsync
@@ -46,10 +47,16 @@ class DuplicateModel(Exception):
 
 
 CURRENT_NAME = func.coalesce(CatalogModel.current_filename, CatalogModel.original_filename)
+ACTIVE_MODEL = CatalogModel.deleted_at.is_(None)
 
 
-def list_models(engine: Engine, query: str) -> list[ModelRecord]:
-    statement = select(CatalogModel).order_by(CatalogModel.id.desc()).limit(100)
+def list_models(engine: Engine, query: str, *, deleted: bool = False) -> list[ModelRecord]:
+    statement = select(CatalogModel)
+    if deleted:
+        statement = statement.where(~ACTIVE_MODEL).order_by(CatalogModel.deleted_at.desc())
+    else:
+        statement = statement.where(ACTIVE_MODEL)
+    statement = statement.order_by(CatalogModel.id.desc()).limit(100)
     if query:
         key = filename_key(query)
         statement = statement.where(or_(
@@ -61,7 +68,7 @@ def list_models(engine: Engine, query: str) -> list[ModelRecord]:
 
 
 def _check_name(session: Session, filename: str, model_id: int | None = None) -> None:
-    statement = select(CatalogModel.id).where(func.filename_key(CURRENT_NAME) == filename_key(filename))
+    statement = select(CatalogModel.id).where(ACTIVE_MODEL, func.filename_key(CURRENT_NAME) == filename_key(filename))
     if model_id is not None:
         statement = statement.where(CatalogModel.id != model_id)
     if session.scalar(statement.limit(1)) is not None:
@@ -79,7 +86,7 @@ def import_model(
         session.execute(text("BEGIN IMMEDIATE"))
         existing = session.scalar(
             select(CatalogModel)
-            .where(CatalogModel.sha256 == digest)
+            .where(ACTIVE_MODEL, CatalogModel.sha256 == digest)
             .order_by(CatalogModel.id)
             .limit(1)
         )
@@ -122,7 +129,7 @@ def rename_model(engine: Engine, model_id: int, filename: str) -> ModelRecord:
     with Session(engine) as session:
         session.execute(text("BEGIN IMMEDIATE"))
         model = session.get(CatalogModel, model_id)
-        if model is None:
+        if model is None or model.deleted_at is not None:
             raise ModelNotFound
         model_format = model.format.casefold()
         if model_format not in SUPPORTED_FORMATS:
@@ -135,10 +142,27 @@ def rename_model(engine: Engine, model_id: int, filename: str) -> ModelRecord:
         return record
 
 
+def set_model_deleted(engine: Engine, model_id: int, *, deleted: bool) -> ModelRecord:
+    with Session(engine) as session:
+        # Restore shares the import and rename lock so a filename can only be claimed once.
+        session.execute(text("BEGIN IMMEDIATE"))
+        model = session.get(CatalogModel, model_id)
+        if model is None:
+            raise ModelNotFound
+        record = ModelRecord.from_model(model)
+        if deleted and model.deleted_at is None:
+            model.deleted_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        elif not deleted and model.deleted_at is not None:
+            _check_name(session, record.current_filename)
+            model.deleted_at = None
+        session.commit()
+        return record
+
+
 def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> tuple[str, bytes]:
     with Session(engine) as session:
         model = session.get(CatalogModel, model_id)
-    if model is None:
+    if model is None or model.deleted_at is not None:
         raise ModelNotFound
     model_format = model.format.casefold()
     if model_format not in SUPPORTED_FORMATS:

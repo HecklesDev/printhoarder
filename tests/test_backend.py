@@ -517,3 +517,61 @@ def test_3mf_package_limits(configured, monkeypatch, constant, limit, error):
         assert response.status_code == 422
         assert error in response.json()["detail"]
         assert list(settings.storage_dir.iterdir()) == []
+
+
+@pytest.mark.parametrize(("extension", "source"), [
+    ("stl", BINARY_STL),
+    ("3mf", three_mf_package(three_mf_model())),
+])
+def test_delete_and_restore_preserve_model_and_catalog_across_restart(configured, extension, source):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        original = upload(client, f"Fixture.{extension}", source).json()
+        path = f"/api/models/{original['id']}"
+        renamed = client.patch(path, json={"filename": f"Renamed.{extension}"}).json()
+        assert client.get(path + "/thumbnail").status_code == 200
+        assert client.delete(path).json() == renamed
+        assert client.delete(path).json() == renamed
+        assert client.delete("/api/models/999").status_code == 404
+        assert client.get("/api/models").json() == []
+        assert client.get(path + "/preview").status_code == 404
+        assert client.get(path + "/thumbnail").status_code == 404
+        assert client.patch(path, json={"filename": f"Hidden.{extension}"}).status_code == 404
+
+    stored, = settings.storage_dir.glob(f"*/original.{extension}")
+    assert stored.read_bytes() == source
+    with TestClient(create_app(settings)) as restarted:
+        for query in ("FIXTURE", "renamed"):
+            response = restarted.get("/api/models", params={"q": query, "deleted": True})
+            assert response.json() == [renamed]
+        assert restarted.get("/api/models").json() == []
+        assert restarted.post(path + "/restore").json() == renamed
+        assert restarted.post(path + "/restore").json() == renamed
+        assert restarted.post("/api/models/999/restore").status_code == 404
+        assert restarted.get("/api/models", params={"deleted": True}).json() == []
+        assert restarted.get("/api/models").json() == [renamed]
+        assert restarted.get(path + "/preview").status_code == 200
+        assert restarted.get(path + "/thumbnail").status_code == 200
+    assert stored.read_bytes() == source
+
+
+def test_deleted_model_can_be_reimported_and_restore_preserves_name_conflicts(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        first = upload(client, "Fixture.stl").json()
+        first_path = f"/api/models/{first['id']}"
+        assert client.delete(first_path).status_code == 200
+        response = upload(client, "fixture.STL")
+        assert response.status_code == 201
+        second = response.json()
+        assert first["id"] != second["id"]
+        assert client.post(first_path + "/restore").status_code == 409
+        assert client.get("/api/models", params={"deleted": True}).json() == [first]
+        assert client.get("/api/models").json() == [second]
+        assert client.delete(f"/api/models/{second['id']}").status_code == 200
+        assert client.post(first_path + "/restore").json() == first
+        assert client.get("/api/models").json() == [first]
+        assert client.get("/api/models", params={"deleted": True}).json() == [second]
+    assert [model.read_bytes() for model in settings.storage_dir.glob("*/original.stl")] == [ASCII_STL, ASCII_STL]
