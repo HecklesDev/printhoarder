@@ -1,7 +1,8 @@
 """Read bounded mesh geometry from core and production 3MF packages."""
 
+from array import array
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import BytesIO
 from math import isfinite
 from stat import S_ISLNK
@@ -27,10 +28,14 @@ UNITS = {
 }
 ZIP_END = Struct("<4s4H2IH")
 MAX_ENTRIES = 512
-MAX_EXPANDED_BYTES = 96 * 1024 * 1024
-MAX_XML_BYTES = 24 * 1024 * 1024
-MAX_XML_ELEMENTS = 650_000
-MAX_TRIANGLES = 200_000
+MAX_EXPANDED_BYTES = 512 * 1024 * 1024
+MAX_XML_BYTES = 256 * 1024 * 1024
+MAX_XML_ELEMENTS = 6_000_000
+MAX_XML_DEPTH = 128
+MAX_RELATIONSHIPS_BYTES = 1024 * 1024
+MAX_TRIANGLES = 2_000_000
+MAX_MESH_RECORDS = 4_000_000
+MAX_OBJECTS = 20_000
 MAX_INSTANCES = 20_000
 MAX_COMPONENT_DEPTH = 32
 INVALID_ARCHIVE = "The file is not a supported, safe 3MF archive."
@@ -41,8 +46,12 @@ IDENTITY: Transform = (1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
 
 @dataclass
 class _Mesh:
-    vertices: list[Point]
-    faces: list[tuple[int, int, int]]
+    vertices: array = field(default_factory=lambda: array("d"))
+    faces: array = field(default_factory=lambda: array("I"))
+
+    def point(self, index: int) -> Point:
+        start = index * 3
+        return self.vertices[start], self.vertices[start + 1], self.vertices[start + 2]
 
 
 @dataclass
@@ -88,7 +97,7 @@ def _parts(archive: ZipFile) -> dict[str, ZipInfo]:
     if len(entries) > MAX_ENTRIES:
         raise ValueError("The 3MF archive contains too many entries.")
     if sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES:
-        raise ValueError("The expanded 3MF archive exceeds 96 MiB.")
+        raise ValueError(f"The expanded 3MF archive exceeds {MAX_EXPANDED_BYTES // (1024 * 1024)} MiB.")
     parts: dict[str, ZipInfo] = {}
     for entry in entries:
         name = _part_name(entry.orig_filename.removesuffix("/") if entry.is_dir() else entry.orig_filename)
@@ -155,38 +164,27 @@ class _Package:
         self.models: dict[str, _Model] = {}
         self.xml_bytes = 0
         self.xml_elements = 0
+        self.mesh_records = 0
+        self.objects = 0
+        self.references = 0
         self.instances = 0
         self.triangles = 0
         self.root_part = ""
         self.unit_name = "millimeter"
 
-    def _xml(self, path: str) -> tuple[Element, dict[str, str]]:
+    def _xml_part(self, path: str) -> ZipInfo:
         part = self.parts.get(path)
         if part is None:
             raise ValueError("A referenced 3MF package part is missing.")
         self.xml_bytes += part.file_size
         if self.xml_bytes > MAX_XML_BYTES:
-            raise ValueError("The expanded 3MF model XML exceeds 24 MiB.")
-
-        namespaces: dict[str, str] = {}
-        root = None
-        with self.archive.open(part) as source:
-            for event, element in iterparse(source, events=("start", "start-ns"), forbid_dtd=True):
-                if event == "start-ns":
-                    if root is None:
-                        prefix, namespace = element
-                        namespaces[prefix] = namespace
-                    continue
-                self.xml_elements += 1
-                if self.xml_elements > MAX_XML_ELEMENTS:
-                    raise ValueError("The 3MF contains too many XML elements.")
-                if root is None:
-                    root = element
-        if root is None:
-            raise ValueError("A referenced 3MF package part is empty.")
-        return root, namespaces
+            raise ValueError(f"The expanded 3MF model XML exceeds {MAX_XML_BYTES // (1024 * 1024)} MiB.")
+        return part
 
     def _instance(self, element: Element, part: str) -> _Instance:
+        self.references += 1
+        if self.references > MAX_INSTANCES:
+            raise ValueError("The 3MF exceeds the assembly reference limit.")
         object_id = _index(element.get("objectid"))
         target = element.get(f"{{{PRODUCTION}}}path")
         if target is not None:
@@ -202,27 +200,7 @@ class _Package:
             transform = tuple(_number(value) for value in values)
         return _Instance(part, object_id, transform)
 
-    def _mesh(self, element: Element) -> _Mesh:
-        vertices = [
-            (_number(vertex.get("x")), _number(vertex.get("y")), _number(vertex.get("z")))
-            for vertex in element.findall(f"{CORE}vertices/{CORE}vertex")
-        ]
-        faces = []
-        for triangle in element.findall(f"{CORE}triangles/{CORE}triangle"):
-            a, b, c = (_index(triangle.get(key)) for key in ("v1", "v2", "v3"))
-            if max(a, b, c) >= len(vertices):
-                raise ValueError("A 3MF triangle references a missing vertex.")
-            faces.append((a, b, c))
-        if not faces:
-            raise ValueError("A 3MF mesh contains no triangles.")
-        return _Mesh(vertices, faces)
-
-    def _load_model(self, part: str) -> _Model:
-        if part in self.models:
-            return self.models[part]
-        if not part.endswith(".model"):
-            raise ValueError("A 3MF model reference must point to a model part.")
-        model, namespaces = self._xml(part)
+    def _model_header(self, model: Element, namespaces: dict[str, str], part: str) -> None:
         if model.tag != f"{CORE}model":
             raise ValueError("The 3MF model uses an unsupported namespace.")
         for prefix in model.get("requiredextensions", "").split():
@@ -235,22 +213,81 @@ class _Package:
         elif model.get("unit", self.unit_name) != self.unit_name:
             raise ValueError("3MF component parts must use the root model's unit.")
 
+    def _read_mesh_record(self, mesh: _Mesh, element: Element, parent: str) -> None:
+        if parent == CORE + "vertices" and element.tag == CORE + "vertex":
+            mesh.vertices.extend(_number(element.get(axis)) for axis in ("x", "y", "z"))
+        elif parent == CORE + "triangles" and element.tag == CORE + "triangle":
+            indices = tuple(_index(element.get(key)) for key in ("v1", "v2", "v3"))
+            if max(indices) >= MAX_MESH_RECORDS:
+                raise ValueError("A 3MF triangle references a missing vertex.")
+            mesh.faces.extend(indices)
+        else:
+            return
+        self.mesh_records += 1
+        if self.mesh_records > MAX_MESH_RECORDS:
+            raise ValueError("The 3MF exceeds the mesh record limit.")
+
+    def _load_model(self, part: str) -> _Model:
+        if part in self.models:
+            return self.models[part]
+        if not part.endswith(".model"):
+            raise ValueError("A 3MF model reference must point to a model part.")
+
         objects: dict[int, _Mesh | list[_Instance]] = {}
-        for obj in model.findall(f"{CORE}resources/{CORE}object"):
-            object_id = _index(obj.get("id"))
-            if object_id == 0 or object_id in objects:
-                raise ValueError("The 3MF contains a duplicate or invalid object ID.")
-            mesh = obj.find(f"{CORE}mesh")
-            components = obj.findall(f"{CORE}components/{CORE}component")
-            if mesh is not None and not components:
-                objects[object_id] = self._mesh(mesh)
-            elif mesh is None and components:
-                objects[object_id] = [self._instance(component, part) for component in components]
-            else:
-                raise ValueError("A 3MF object must contain a mesh or components.")
-        build = []
-        if part == self.root_part:
-            build = [self._instance(item, part) for item in model.findall(f"{CORE}build/{CORE}item")]
+        build: list[_Instance] = []
+        stack: list[Element] = []
+        namespaces: dict[str, str] = {}
+        object_id: int | None = None
+        body: _Mesh | list[_Instance] | None = None
+        with self.archive.open(self._xml_part(part)) as source:
+            for event, element in iterparse(source, events=("start", "end", "start-ns"), forbid_dtd=True):
+                if event == "start-ns":
+                    if not stack:
+                        prefix, namespace = element
+                        namespaces[prefix] = namespace
+                    continue
+                if event == "end":
+                    if len(stack) == 3 and object_id is not None:
+                        if isinstance(body, _Mesh):
+                            if not body.faces:
+                                raise ValueError("A 3MF mesh contains no triangles.")
+                            if max(body.faces) >= len(body.vertices) // 3:
+                                raise ValueError("A 3MF triangle references a missing vertex.")
+                        elif not body:
+                            raise ValueError("A 3MF object must contain a mesh or components.")
+                        objects[object_id] = body
+                        object_id, body = None, None
+                    stack.pop()
+                    if stack:
+                        stack[-1].remove(element)
+                    element.clear()
+                    continue
+
+                stack.append(element)
+                depth, tag = len(stack), element.tag
+                self.xml_elements += 1
+                if depth > MAX_XML_DEPTH or self.xml_elements > MAX_XML_ELEMENTS:
+                    raise ValueError("The 3MF exceeds the XML structure limit.")
+                if depth == 1:
+                    self._model_header(element, namespaces, part)
+                elif depth == 3 and tag == CORE + "object" and stack[1].tag == CORE + "resources":
+                    object_id = _index(element.get("id"))
+                    self.objects += 1
+                    if self.objects > MAX_OBJECTS:
+                        raise ValueError("The 3MF contains too many objects.")
+                    if object_id == 0 or object_id in objects:
+                        raise ValueError("The 3MF contains a duplicate or invalid object ID.")
+                elif depth == 3 and part == self.root_part and tag == CORE + "item" and stack[1].tag == CORE + "build":
+                    build.append(self._instance(element, part))
+                elif object_id is not None:
+                    if depth == 4 and tag in (CORE + "mesh", CORE + "components"):
+                        if body is not None:
+                            raise ValueError("A 3MF object must contain one mesh or component list.")
+                        body = _Mesh() if tag == CORE + "mesh" else []
+                    elif depth == 5 and isinstance(body, list) and stack[3].tag == CORE + "components" and tag == CORE + "component":
+                        body.append(self._instance(element, part))
+                    elif depth == 6 and isinstance(body, _Mesh) and stack[3].tag == CORE + "mesh":
+                        self._read_mesh_record(body, element, stack[4].tag)
         parsed = _Model(objects, build)
         self.models[part] = parsed
         return parsed
@@ -267,31 +304,46 @@ class _Package:
             raise ValueError("A 3MF build item or component references a missing object.")
         transform = _compose(instance.transform, parent)
         if isinstance(obj, _Mesh):
-            self.triangles += len(obj.faces)
+            self.triangles += len(obj.faces) // 3
             if self.triangles > MAX_TRIANGLES:
-                raise ValueError("The 3MF build exceeds 200,000 triangles.")
+                raise ValueError(f"The 3MF build exceeds {MAX_TRIANGLES:,} triangles.")
             unit = UNITS[self.unit_name]
-            for a, b, c in obj.faces:
+            for start in range(0, len(obj.faces), 3):
+                a, b, c = obj.faces[start], obj.faces[start + 1], obj.faces[start + 2]
                 yield (
-                    _point(obj.vertices[a], transform, unit),
-                    _point(obj.vertices[b], transform, unit),
-                    _point(obj.vertices[c], transform, unit),
+                    _point(obj.point(a), transform, unit),
+                    _point(obj.point(b), transform, unit),
+                    _point(obj.point(c), transform, unit),
                 )
         else:
             for component in obj:
                 yield from self._walk(component, transform, (*stack, key))
 
     def build_triangles(self) -> Iterator[Triangle]:
-        relationships, _ = self._xml("_rels/.rels")
-        if relationships.tag != f"{RELATIONSHIPS}Relationships":
-            raise ValueError("The 3MF package relationships are invalid.")
-        start_parts = [
-            rel for rel in relationships.findall(f"{RELATIONSHIPS}Relationship")
-            if rel.get("Type") == MODEL_RELATIONSHIP
-        ]
-        if len(start_parts) != 1 or start_parts[0].get("TargetMode", "Internal") != "Internal":
+        part = self._xml_part("_rels/.rels")
+        if part.file_size > MAX_RELATIONSHIPS_BYTES:
+            raise ValueError("The 3MF package relationships exceed the supported limit.")
+        root_part = ""
+        depth = 0
+        with self.archive.open(part) as source:
+            for event, element in iterparse(source, events=("start", "end"), forbid_dtd=True):
+                if event == "end":
+                    depth -= 1
+                    element.clear()
+                    continue
+                depth += 1
+                self.xml_elements += 1
+                if depth > MAX_XML_DEPTH or self.xml_elements > MAX_XML_ELEMENTS:
+                    raise ValueError("The 3MF exceeds the XML structure limit.")
+                if depth == 1 and element.tag != RELATIONSHIPS + "Relationships":
+                    raise ValueError("The 3MF package relationships are invalid.")
+                if depth == 2 and element.tag == RELATIONSHIPS + "Relationship" and element.get("Type") == MODEL_RELATIONSHIP:
+                    if root_part or element.get("TargetMode", "Internal") != "Internal":
+                        raise ValueError("The 3MF must reference one internal root model.")
+                    root_part = _part_name(element.get("Target", ""), target=True)
+        if not root_part:
             raise ValueError("The 3MF must reference one internal root model.")
-        self.root_part = _part_name(start_parts[0].get("Target", ""), target=True)
+        self.root_part = root_part
         for item in self._load_model(self.root_part).build:
             yield from self._walk(item, IDENTITY, ())
         if self.triangles == 0:

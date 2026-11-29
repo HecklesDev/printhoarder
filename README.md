@@ -75,7 +75,7 @@ If you import a model file with bytes identical to an active Library entry, Prin
 
 Thumbnails are generated locally as model rows come into view. Very dense meshes use sampled thumbnails. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses the full mesh and requires WebGL 2. Thumbnails, search, and rename are available without WebGL.
 
-3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 96 MiB expanded archive data, 24 MiB of model XML, and 200,000 assembled triangles.
+3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 512 MiB expanded archive data, 256 MiB of parsed model XML, and 2,000,000 assembled triangles.
 
 OBJ import supports a single polygon mesh file with up to 2,000,000 vertices and 2,000,000 triangles after triangulation. OBJ thumbnails and previews show geometry in a uniform color. Keep any companion MTL and texture files alongside your source OBJ for use in other apps.
 
@@ -92,6 +92,10 @@ Set `PRINTHOARDER_DATA_DIR` and optionally `PRINTHOARDER_STORAGE_DIR` in the bac
 Keep the SQLite data directory on a local filesystem even when model storage uses NAS. Keep custom data and storage directories outside Git's tracked tree. Both servers default to loopback and are intended for local development. Install dependencies once before working offline.
 
 Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or in the Compose project’s `.env` for Docker. Restart the native backend or run `docker compose up -d --wait` after changing the setting. Previously imported files remain viewable if you lower the limit.
+
+## Back up your library
+
+The local backup commands copy and verify the catalog and its stored originals. Restore creates a new library directory you can open with the native app or the existing Docker Compose service. [Backup and restore guide](docs/backup.md)
 
 ## Verify and build
 

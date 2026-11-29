@@ -31,3 +31,6 @@
 - Added batch file selection and drag-and-drop import with per-file results and retry.
 - Added Library Details with triangle counts, dimensions, and units where available.
 - Verified 54 backend tests on Windows and Linux, the frontend build, Compose configuration, and batch import and geometry details in Edge.
+- Streamed 3MF model XML and raised its expansion and mesh limits. A synthetic multicolor model above the old 24 MiB XML limit imported with its original bytes intact.
+- Added local backup, verification, and restore commands for the catalog and original files. Restore creates a separate library directory. Documented opening it from the existing Compose project.
+- Verified 57 backend tests on Windows and Linux, including larger 3MF geometry, backup integrity checks, and restoration of catalog states.
