@@ -31,7 +31,7 @@ ssh -N -L 8080:127.0.0.1:8080 USER@DOCKGE_HOST
 
 If port 8080 on the Docker host is already in use, set `PRINTHOARDER_PORT` in a local `.env` beside `compose.yaml` and use the new port on the right side of the SSH forwarding rule. For direct access on a trusted private network, set `PRINTHOARDER_BIND_IP` to the host's private IPv4 address in that file. The app has no authentication. Keep the port off the public internet.
 
-The default limit is 50 MiB per uploaded file. To change it, set `PRINTHOARDER_MAX_UPLOAD_MIB` to a whole number from 1 to 128 in the same `.env` and run `docker compose up -d --wait` in the existing stack directory. The Import page shows the effective limit.
+The default limit is 500 MiB per uploaded file. To change it, set `PRINTHOARDER_MAX_UPLOAD_MIB` to a whole number from 1 to 500 in the same `.env` and run `docker compose up -d --wait` in the existing stack directory. The Import page shows the effective limit.
 
 ## Persistent storage
 
