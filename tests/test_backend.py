@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
-from printhoarder import purge
+from printhoarder import backup_web, purge
 from printhoarder.backup import create_backup, restore_backup, verify_backup
 from printhoarder.catalog import CatalogModel
 from printhoarder.config import DEFAULT_UPLOAD_MIB, MIB, Settings
@@ -889,3 +889,79 @@ def test_backup_rejects_modified_originals_and_unsafe_catalog_paths(configured, 
     with pytest.raises(ValueError, match="unsafe model path"):
         restore_backup(backup, destination)
     assert not destination.exists() and outside.read_bytes() == ASCII_STL
+
+
+def test_browser_backup_round_trip_keeps_libraries_independent(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        original = upload(client, "Original.stl", BINARY_STL).json()
+        deleted = upload(client, "Deleted.stl").json()
+        model = f"/api/models/{original['id']}"
+        assert client.delete(f"/api/models/{deleted['id']}").status_code == 200
+        prepared = client.post("/api/backup/prepare", json={})
+        assert prepared.status_code == 201
+        url = prepared.json()["download_url"]
+        download = client.get(url)
+        assert download.status_code == 200
+        assert download.headers["content-type"] == "application/zip"
+        assert "attachment" in download.headers["content-disposition"]
+        assert client.get(url).status_code == 404
+        live = client.patch(model, json={"filename": "Changed.stl"}).json()
+
+        restored = client.post("/api/backup/restore", content=download.content, headers={"Content-Type": "application/zip"})
+        assert restored.status_code == 201
+        recovery = restored.json()
+        assert recovery["catalog_entries"] == recovery["model_files"] == 2
+        selected = {"library": recovery["id"]}
+        trash = {**selected, "deleted": "true"}
+        assert client.get("/api/health", params=selected).status_code == 200
+        assert client.get("/api/models", params=selected).json() == [original]
+        assert client.get("/api/models", params=trash).json() == [deleted]
+        assert client.get(model + "/preview", params=selected).content == BINARY_STL
+        assert client.get(model + "/thumbnail", params=selected).headers["content-type"] == "image/png"
+        assert client.get(model + "/details", params=selected).json()["triangle_count"] == 1
+        assert client.delete(model, params=selected).status_code == 200
+        assert client.get("/api/models", params=selected).json() == []
+        assert client.get("/api/models").json() == [live]
+        exported = client.post("/api/backup/prepare", params=selected, json={})
+        assert exported.status_code == 201
+        assert client.get(exported.json()["download_url"]).status_code == 200
+
+    with TestClient(create_app(settings)) as restarted:
+        options = restarted.get("/api/libraries").json()["libraries"]
+        assert [entry["id"] for entry in options] == ["original", recovery["id"]]
+        assert options[1]["created_at"]
+        assert len(restarted.get("/api/models", params=trash).json()) == 2
+        assert restarted.get("/api/models", params={"library": "0" * 32}).status_code == 404
+
+
+@pytest.mark.parametrize("entry", ["../escape.stl", "library/../../escape.stl"])
+def test_browser_restore_rejects_unsafe_archive_paths(configured, entry):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    archive = BytesIO()
+    with ZipFile(archive, "w") as output:
+        output.writestr("backup.json", "{}")
+        output.writestr("catalog.sqlite3", "bad catalog")
+        output.writestr(entry, ASCII_STL)
+    with TestClient(create_app(settings)) as client:
+        model = upload(client, "Safe.stl").json()
+        response = client.post("/api/backup/restore", content=archive.getvalue(), headers={"Content-Type": "application/zip"})
+        assert response.status_code == 422
+        assert client.get("/api/libraries").json()["libraries"] == [{"id": "original", "created_at": None}]
+        assert client.get("/api/models").json() == [model]
+    assert not (settings.data_dir / "restored-libraries").exists()
+    assert not list((settings.data_dir / ".browser-backups").iterdir())
+
+
+def test_browser_restore_rejects_an_oversized_stream(configured, monkeypatch):
+    settings, _ = configured
+    monkeypatch.setattr(backup_web, "MAX_BACKUP_BYTES", 128)
+    with TestClient(create_app(settings)) as client:
+        response = client.post(
+            "/api/backup/restore", content=iter((b"a" * 64, b"b" * 65)),
+            headers={"Content-Type": "application/zip"},
+        )
+        assert response.status_code == 413
+        assert not list((settings.data_dir / ".browser-backups").iterdir())

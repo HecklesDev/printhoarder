@@ -95,7 +95,7 @@ Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or 
 
 ## Back up your library
 
-The local backup commands copy and verify the catalog and its stored originals. Restore creates a new library directory you can open with the native app or the existing Docker Compose service. [Backup and restore guide](docs/backup.md)
+Open **Settings → Backup and restore** to download a ZIP of your library, recover a separate copy, or switch between libraries. The local backup commands also support directory-based backups. [Backup and restore guide](docs/backup.md)
 
 ## Verify and build
 

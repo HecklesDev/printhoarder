@@ -5,7 +5,7 @@ Last updated: 2026-11-29
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
-Library backup, verification, restore, and support for larger 3MF meshes are implemented locally on `codex/library-backup-large-3mf` from `c62b0a0`.
+Library backup, verification, restore, and support for larger 3MF meshes are merged into `development` at `09a64d8` and deployed on Docker Desktop. [PR #11](https://github.com/HecklesDev/printhoarder/pull/11)
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one STL, 3MF, or polygonal OBJ and reports exact duplicates. Its upload limit defaults to 50 MiB and can be set from 1 to 128 MiB. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
@@ -84,10 +84,17 @@ Library backup, verification, restore, and support for larger 3MF meshes are imp
 
 - `python -m pytest --basetemp data/backup-large-3mf-commit-pytest` passed 57 tests on Windows. The same suite passed in a Linux x86-64 Docker build. A synthetic multicolor 3MF with over 24 MiB of model XML and 450,003 triangles imported and retained its original bytes and measured geometry. The reader now streams XML and stores mesh records in packed arrays, with separate limits of 256 MiB of parsed XML, 512 MiB expanded package data, and 2,000,000 assembled triangles.
 - Backup round-trip tests preserved original files, renamed catalog entries, and deleted and pending purge states. Verification rejected altered data and unsafe paths, and restore refused an existing destination. The create, verify, and restore commands passed on Linux and Windows. The recovered Windows fixture produced a PNG thumbnail and the full 450,003-triangle preview mesh. Compose validated the default and optional restored paths on the existing project.
-- Backups and restores run through the local command line. The backup covers referenced originals and catalog records. Restoration targets a new directory and requires a matching catalog revision. The current Docker Desktop deployment serves `c62b0a0`.
+- Directory-based backup covers referenced originals and catalog records. Restoration targets a new directory and requires a matching catalog revision.
+
+## Settings backup and restore verification
+
+- `codex/settings-backup-restore`, based on `09a64d8`, adds backup download, ZIP recovery, and library switching in Settings. Each restore creates a separate library on the catalog volume. The URL identifies the active library in each browser tab.
+- `python -m pytest --basetemp data/settings-backup-verified-pytest -q` passed 61 tests on Windows. Coverage includes file and deletion-state recovery, independent catalog operations and media, restart persistence, unsafe paths, and oversized upload rejection. The existing Starlette test-client deprecation warning remains.
+- The frontend production build passed. Edge at 360 px downloaded a ZIP, showed an error for an invalid archive, restored a model and its thumbnail, switched both ways, and verified that another tab still addressed the original library. App requests stayed on localhost.
+- Browser backup supports PrintHoarder ZIPs under 2 GiB with up to 40,000 archive entries. Temporary disk space is needed for the ZIP and staged copy. The CLI supports directory backups. The previous Docker Desktop build is still running as one healthy container with a 50 MiB model upload limit.
 
 ## Next session
-1. Push `codex/library-backup-large-3mf` and verify its hosted checks before merging into `development`.
+1. Push `codex/settings-backup-restore`, review its hosted checks, and merge it before replacing the existing Docker Desktop container.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
 3. Continue storage recovery and metadata work within v0.1.
 

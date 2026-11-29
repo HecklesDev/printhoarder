@@ -1,8 +1,20 @@
 # Back up and restore a library
 
-A PrintHoarder backup is a directory containing a SQLite catalog, its referenced model files, and a verification manifest. It preserves current and original filenames, Recently deleted state, and the byte contents of each stored original. Keep the whole directory together and copy it to another drive for recovery from drive failure.
+A PrintHoarder backup contains a SQLite catalog, its referenced model files, and a verification manifest. It preserves current and original filenames, Recently deleted state, and the bytes of each stored original. Keep a copy on another drive for recovery from drive failure.
 
-Create takes a consistent catalog snapshot and checks each copied model against its catalog hash. Library writes can wait while a backup copies files. Allow enough space for a second copy of the library. Thumbnail caches can be regenerated. Recovery requires a backup with a catalog revision compatible with the installed app.
+Backup takes a consistent catalog snapshot and checks each copied model against its catalog hash. Library writes can wait while a backup copies files. Thumbnail caches can be regenerated. Recovery requires a backup with a catalog revision compatible with the installed app.
+
+## From Settings
+
+1. Open **Settings → Backup and restore** and choose **Download backup**. Save the ZIP to a location you can access if the host fails.
+2. To recover a ZIP downloaded from PrintHoarder, choose it under **PrintHoarder backup ZIP** and select **Restore backup**. PrintHoarder verifies the archive and opens a separate recovered library.
+3. Use **Library to open** and **Open library** to switch between the original library and recovered copies. The recovered library URL opens that copy on reload. The plain app URL opens the original library.
+
+Browser backup and restore support ZIP files under 2 GiB with up to 40,000 archive entries. Allow server disk space for both the ZIP and a staged library copy. Recovered copies are stored under `restored-libraries` in the catalog data directory, which is the catalog volume for Docker. Use the directory-based commands below for larger libraries and existing CLI backups.
+
+## Directory-based backups
+
+Keep each command-line backup directory together. Allow enough space for a second copy of the library.
 
 ## Windows native setup
 
