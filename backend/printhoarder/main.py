@@ -3,13 +3,14 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 from typing import Annotated, NamedTuple
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from . import __version__
 from .backup_web import ORIGINAL, install_backup_routes, library_settings
@@ -21,6 +22,7 @@ from .library import (
     ModelPurgePending,
     ModelRecord,
     NameCollision,
+    VerifiedModel,
     import_model,
     list_models,
     read_verified_model,
@@ -127,7 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             logger.error("Catalog query failed")
             raise HTTPException(503, "Catalog unavailable.") from None
 
-    def stored_model(ctx: LibraryContext, model_id: int) -> tuple[str, bytes]:
+    def stored_model(ctx: LibraryContext, model_id: int) -> VerifiedModel:
         try:
             return read_verified_model(ctx.engine, ctx.storage_dir, model_id)
         except ModelNotFound:
@@ -141,8 +143,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(503, "Could not read the stored model.") from None
 
     def model_preview(ctx: LibraryContext, model_id: int) -> bytes:
-        model_format, data = stored_model(ctx, model_id)
-        return preview_mesh(data, model_format)
+        model = stored_model(ctx, model_id)
+        return preview_mesh(model.data, model.format)
 
     @app.get(
         "/api/models/{model_id}/preview",
@@ -157,9 +159,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(422, str(exc)) from None
         return Response(mesh, media_type="model/stl", headers=MODEL_MEDIA_HEADERS)
 
+    async def reserve_download_slot():
+        async with model_slots:
+            yield
+
+    @app.get("/api/models/{model_id}/download", response_class=Response, dependencies=[Depends(reserve_download_slot)])
+    async def download(model_id: int, ctx: ReadyLibrary) -> Response:
+        model = await run_in_threadpool(stored_model, ctx, model_id)
+        try:
+            validate_filename(model.filename, expected_format=model.format)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return Response(model.data, media_type="application/octet-stream", headers={
+            **MODEL_MEDIA_HEADERS,
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(model.filename, safe='')}",
+        })
+
     def model_details(ctx: LibraryContext, model_id: int) -> MeshDetails:
-        model_format, data = stored_model(ctx, model_id)
-        return measure_mesh(data, model_format)
+        model = stored_model(ctx, model_id)
+        return measure_mesh(model.data, model.format)
 
     @app.get("/api/models/{model_id}/details")
     async def details(model_id: int, response: Response, ctx: ReadyLibrary) -> MeshDetails:
@@ -171,8 +189,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 raise HTTPException(422, str(exc)) from None
 
     def model_thumbnail(ctx: LibraryContext, model_id: int) -> bytes:
-        model_format, data = stored_model(ctx, model_id)
-        return get_thumbnail(data, ctx.thumbnail_cache, model_format)
+        model = stored_model(ctx, model_id)
+        return get_thumbnail(model.data, ctx.thumbnail_cache, model.format)
 
     @app.get(
         "/api/models/{model_id}/thumbnail",
@@ -222,6 +240,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         raise HTTPException(413, too_large)
                     data.extend(chunk)
                 return await run_in_threadpool(import_model, ctx.engine, ctx.storage_dir, filename, model_format, data)
+        except ClientDisconnect:
+            raise HTTPException(400, "The model upload was interrupted. Retry the file.") from None
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         except DuplicateModel as exc:

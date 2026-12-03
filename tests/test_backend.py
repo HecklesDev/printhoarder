@@ -14,6 +14,7 @@ from PIL import Image
 import pytest
 from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
+from starlette.requests import ClientDisconnect, Request
 
 from printhoarder import backup_web, purge
 from printhoarder.backup import create_backup, restore_backup, verify_backup
@@ -213,7 +214,7 @@ def test_model_media_and_details_reject_modified_missing_and_outside_files(confi
         with TestClient(create_app(settings)) as client:
             imported = upload(client, "preview.stl").json()
             model_url = f"/api/models/{imported['id']}"
-            urls = [f"{model_url}/{route}" for route in ("preview", "thumbnail", "details")]
+            urls = [f"{model_url}/{route}" for route in ("preview", "thumbnail", "details", "download")]
             assert client.get(f"{model_url}/thumbnail").status_code == 200
             assert client.get("/api/models/999/preview").status_code == 404
             assert client.get("/api/models/999/thumbnail").status_code == 404
@@ -223,15 +224,15 @@ def test_model_media_and_details_reject_modified_missing_and_outside_files(confi
                 model = session.get(CatalogModel, imported["id"])
                 original = settings.storage_dir / model.storage_path
                 original.write_bytes(ASCII_STL.replace(b"triangle", b"TRIANGLE"))
-                assert [client.get(url).status_code for url in urls] == [422, 422, 422]
+                assert all(client.get(url).status_code == 422 for url in urls)
                 original.unlink()
-                assert [client.get(url).status_code for url in urls] == [404, 404, 404]
+                assert all(client.get(url).status_code == 404 for url in urls)
 
                 outside = settings.storage_dir.parent / "outside.stl"
                 outside.write_bytes(ASCII_STL)
                 model.storage_path = "../outside.stl"
                 session.commit()
-            assert [client.get(url).status_code for url in urls] == [404, 404, 404]
+            assert all(client.get(url).status_code == 404 for url in urls)
     finally:
         engine.dispose()
 
@@ -458,6 +459,28 @@ def test_3mf_import_preview_thumbnail_and_original_slicer_settings(configured):
     assert stored.read_bytes() == source
     with ZipFile(stored) as archive:
         assert archive.read("Metadata/project_settings.config") == SLICER_SETTINGS
+
+
+@pytest.mark.parametrize(("extension", "source"), [
+    ("stl", BINARY_STL), ("obj", OBJ_TRIANGLE), ("3mf", three_mf_package(three_mf_model())),
+])
+def test_download_after_rename_preserves_original_bytes(configured, extension, source):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        result = upload(client, f"Original.{extension}", source)
+        assert result.status_code == 201
+        route = f"/api/models/{result.json()['id']}"
+        filename = f"Pièce à imprimer.{extension}"
+        assert client.patch(route, json={"filename": filename}).status_code == 200
+        download = client.get(route + "/download")
+        assert download.status_code == 200
+        assert download.content == source
+        assert download.headers["content-type"] == "application/octet-stream"
+        assert download.headers["content-disposition"] == f"attachment; filename*=UTF-8''{quote(filename)}"
+        assert download.headers["cache-control"] == "no-store"
+        assert client.delete(route).status_code == 200
+        assert client.get(route + "/download").status_code == 404
 
 
 def test_3mf_production_build_resolves_external_model_parts(configured):
@@ -766,6 +789,29 @@ def test_large_stl_previews_after_the_upload_limit_is_lowered(configured, monkey
     assert original.read_bytes() == source
 
 
+def test_interrupted_upload_can_be_retried(configured, monkeypatch):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+
+    async def interrupted_stream(_request):
+        yield ASCII_STL[:40]
+        raise ClientDisconnect()
+
+    with TestClient(create_app(settings)) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(Request, "stream", interrupted_stream)
+            for _ in range(2):
+                assert upload(client, "Retry.stl").status_code == 400
+        assert client.get("/api/models").json() == []
+        assert list(settings.storage_dir.iterdir()) == []
+
+        imported = upload(client, "Retry.stl")
+        assert imported.status_code == 201
+        assert client.get("/api/models").json() == [imported.json()]
+        stored, = settings.storage_dir.glob("*/original.stl")
+        assert stored.read_bytes() == ASCII_STL
+
+
 def test_configured_500_mib_upload_limit(configured, monkeypatch):
     _, migration = configured
     monkeypatch.setenv("PRINTHOARDER_MAX_UPLOAD_MIB", "500")
@@ -936,6 +982,10 @@ def test_browser_backup_round_trip_keeps_libraries_independent(configured):
         assert client.get("/api/models", params=selected).json() == [original]
         assert client.get("/api/models", params=trash).json() == [deleted]
         assert client.get(model + "/preview", params=selected).content == BINARY_STL
+        recovered_file = client.get(model + "/download", params=selected)
+        assert recovered_file.content == BINARY_STL
+        assert recovered_file.headers["content-disposition"].endswith("Original.stl")
+        assert client.get(model + "/download").headers["content-disposition"].endswith("Changed.stl")
         assert client.get(model + "/thumbnail", params=selected).headers["content-type"] == "image/png"
         assert client.get(model + "/details", params=selected).json()["triangle_count"] == 1
         assert client.delete(model, params=selected).status_code == 200

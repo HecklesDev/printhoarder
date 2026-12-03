@@ -296,6 +296,12 @@ export function Library() {
                           aria-label={`Details for ${model.current_filename}`}
                           onClick={() => setDetails(model)}
                         >Details</button>
+                        <a
+                          className="secondary"
+                          href={libraryUrl(`/api/models/${model.id}/download`)}
+                          aria-label={`Download ${model.current_filename}`}
+                          download
+                        >Download</a>
                         <button
                           className="secondary"
                           type="button"
