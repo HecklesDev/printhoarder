@@ -75,7 +75,7 @@ If you import a model file with bytes identical to an active Library entry, Prin
 
 Thumbnails are generated locally as model rows come into view. Very dense meshes use sampled thumbnails. The app caches the PNGs under `thumbnails/` in the application data directory. The interactive preview uses the full mesh and requires WebGL 2. Thumbnails, search, and rename are available without WebGL.
 
-3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 512 MiB expanded archive data, 256 MiB of parsed model XML, and 2,000,000 assembled triangles.
+3MF previews show mesh geometry, including build placements and references to model parts within the archive. Previews use a uniform color. Slicer settings, colors, and metadata stay in the original archive. Import supports core mesh builds and same-unit Production assemblies, with limits of 512 ZIP entries, 2 GiB expanded archive data, 1 GiB of parsed model XML, and 2,000,000 assembled triangles.
 
 OBJ import supports a single polygon mesh file with up to 2,000,000 vertices and 2,000,000 triangles after triangulation. OBJ thumbnails and previews show geometry in a uniform color. Keep any companion MTL and texture files alongside your source OBJ for use in other apps.
 

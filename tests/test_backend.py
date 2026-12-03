@@ -858,6 +858,28 @@ def test_model_details_measure_geometry_and_report_known_units(configured, exten
         assert client.get(path + "/details").status_code == 404
 
 
+def test_import_3mf_with_more_than_256_mib_of_expanded_xml(configured):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    data = BytesIO()
+    with ZipFile(BytesIO(three_mf_package(""))) as template, ZipFile(data, "w", ZIP_DEFLATED) as archive:
+        for name in template.namelist():
+            if name != "3D/3dmodel.model":
+                archive.writestr(name, template.read(name))
+        with archive.open("3D/3dmodel.model", "w") as part:
+            block = (b"<!--" + b"x" * 4089 + b"-->") * 256
+            for _ in range(256):
+                part.write(block)
+            part.write(three_mf_model().encode())
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, "Expanded.3mf", data.getvalue())
+        assert imported.status_code == 201, imported.text
+        details = client.get(f"/api/models/{imported.json()['id']}/details")
+        assert details.json()["triangle_count"] == 4
+    stored, = settings.storage_dir.glob("*/original.3mf")
+    assert stored.read_bytes() == data.getvalue()
+
+
 def test_large_multicolor_3mf_imports_past_the_previous_xml_and_triangle_limits(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
