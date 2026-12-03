@@ -31,11 +31,11 @@ ZIP_END = Struct("<4s4H2IH")
 MAX_ENTRIES = 512
 MAX_EXPANDED_BYTES = 2048 * 1024 * 1024
 MAX_XML_BYTES = 1024 * 1024 * 1024
-MAX_XML_ELEMENTS = 6_000_000
+MAX_XML_ELEMENTS = 14_000_000
 MAX_XML_DEPTH = 128
 MAX_RELATIONSHIPS_BYTES = 1024 * 1024
 MAX_TRIANGLES = 2_000_000
-MAX_MESH_RECORDS = 4_000_000
+MAX_MESH_RECORDS = 12_000_000
 MAX_OBJECTS = 20_000
 MAX_INSTANCES = 20_000
 MAX_COMPONENT_DEPTH = 32
@@ -227,7 +227,7 @@ class _Package:
             return
         self.mesh_records += 1
         if self.mesh_records > MAX_MESH_RECORDS:
-            raise ValueError("The 3MF exceeds the mesh record limit.")
+            raise ValueError(f"The 3MF exceeds the limit of {MAX_MESH_RECORDS:,} combined vertices and triangles.")
 
     def _load_model(self, part: str) -> _Model:
         if part in self.models:

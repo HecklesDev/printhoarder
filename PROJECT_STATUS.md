@@ -1,5 +1,7 @@
 # Project status
 
+Edge verified intermediate upload progress, processing, and a successful import of a synthetic 3MF with 4,000,008 records. The original bytes matched. All 71 backend tests passed. The 3MF record limit is now 12 million. Retry the original Impala file after deployment.
+
 On the larger 3MF XML branch, a synthetic 3MF exceeding 256 MiB of expanded XML imported successfully, reported four triangles, and retained identical original bytes. All 70 backend tests passed. The reported Bambu file was unavailable. Next, deploy the change and retry that file.
 
 Last updated: 2026-11-29

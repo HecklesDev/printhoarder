@@ -104,12 +104,16 @@ export function useConnection(): Connection {
 async function requestJson<T>(path: string, options: RequestInit, fallback: string): Promise<T> {
   const response = await fetch(libraryUrl(path), options).catch(() => { throw new Error(fallback) })
   const body = await response.json().catch(() => null)
+  return decodeJson(response.status, body, fallback)
+}
+
+function decodeJson<T>(status: number, body: any, fallback: string): T {
   const detail = body?.detail
-  if (response.status === 409 && ['duplicate_stl', 'duplicate_3mf', 'duplicate_obj'].includes(detail?.code) &&
+  if (status === 409 && ['duplicate_stl', 'duplicate_3mf', 'duplicate_obj'].includes(detail?.code) &&
       typeof detail.existing?.current_filename === 'string') {
     throw new DuplicateModelError(detail.existing.current_filename)
   }
-  if (!response.ok || body === null) {
+  if (status < 200 || status >= 300 || body === null) {
     throw new Error(typeof detail === 'string' ? detail : fallback)
   }
   return body
@@ -140,16 +144,28 @@ export function fetchModelDetails(id: number, signal: AbortSignal): Promise<Mesh
   }, 'Could not load model geometry details.')
 }
 
-export function uploadModel(file: File, signal?: AbortSignal): Promise<Model> {
-  return requestJson('/api/models', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'X-Filename': encodeURIComponent(file.name),
-    },
-    body: file,
-    signal,
-  }, 'Import failed. Check your connection to the backend.')
+export function uploadModel(file: File, signal: AbortSignal, report: (bytes: number) => void): Promise<Model> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const fallback = 'Import failed. Check your connection to the backend.'
+    const abort = () => xhr.abort()
+    if (signal.aborted) return reject(signal.reason)
+    xhr.open('POST', libraryUrl('/api/models'))
+    xhr.responseType = 'json'
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name))
+    xhr.upload.onprogress = event => report(event.loaded)
+    xhr.upload.onload = () => report(file.size)
+    xhr.onerror = () => reject(new Error(fallback))
+    xhr.onabort = () => reject(signal.reason)
+    xhr.onload = () => {
+      try { resolve(decodeJson<Model>(xhr.status, xhr.response, fallback)) }
+      catch (error) { reject(error) }
+    }
+    xhr.onloadend = () => signal.removeEventListener('abort', abort)
+    signal.addEventListener('abort', abort, { once: true })
+    xhr.send(file)
+  })
 }
 
 export function fetchImportOptions(signal: AbortSignal): Promise<{ max_upload_bytes: number }> {

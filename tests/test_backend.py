@@ -535,6 +535,7 @@ def test_invalid_3mf_leaves_no_files(configured, archive, error):
     ("MAX_ENTRIES", 2, "package entry limit"),
     ("MAX_EXPANDED_BYTES", 32, "expanded 3MF archive"),
     ("MAX_XML_BYTES", 300, "expanded 3MF model XML"),
+    ("MAX_MESH_RECORDS", 7, "7 combined vertices and triangles"),
     ("MAX_TRIANGLES", 3, "exceeds 3 triangles"),
 ])
 def test_3mf_package_limits(configured, monkeypatch, constant, limit, error):
