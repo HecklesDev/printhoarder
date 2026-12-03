@@ -1,5 +1,7 @@
 # Project status
 
+3MF import supports up to 8 million assembled triangles. A synthetic 2,250,015-triangle assembly imported with matching details and unchanged original bytes. All 71 backend tests passed. Very large previews require additional memory. Retry the Impala file after deployment.
+
 Edge verified intermediate upload progress, processing, and a successful import of a synthetic 3MF with 4,000,008 records. The original bytes matched. All 71 backend tests passed. The 3MF record limit is now 12 million. Retry the original Impala file after deployment.
 
 On the larger 3MF XML branch, a synthetic 3MF exceeding 256 MiB of expanded XML imported successfully, reported four triangles, and retained identical original bytes. All 70 backend tests passed. The reported Bambu file was unavailable. Next, deploy the change and retry that file.
