@@ -888,14 +888,18 @@ def test_large_multicolor_3mf_imports_past_the_previous_xml_and_triangle_limits(
                  '<base name="green" displaycolor="#00FF00"/><base name="blue" displaycolor="#0000FF"/></basematerials>')
     face = '<triangle v1="0" v2="2" v3="1" pid="2" p1="0" p2="1" p3="2"/>\n'
     faces = 450_000
-    model = three_mf_model(materials + MESH_OBJECT.replace('<triangle v1="0" v2="2" v3="1"/>', face * faces))
+    instances = 5
+    model = three_mf_model(
+        materials + MESH_OBJECT.replace('<triangle v1="0" v2="2" v3="1"/>', face * faces),
+        build='<item objectid="1"/>' * instances,
+    )
     assert len(model.encode()) > 24 * MIB
     source = three_mf_package(model)
     with TestClient(create_app(settings)) as client:
         imported = upload(client, "Large multicolor.3mf", source)
         assert imported.status_code == 201, imported.text
         details = client.get(f"/api/models/{imported.json()['id']}/details")
-        assert details.json() == {"attribution": {"creators": [], "licenses": []}, "triangle_count": faces + 3, "dimensions": [2, 3, 1], "unit": "mm"}
+        assert details.json() == {"attribution": {"creators": [], "licenses": []}, "triangle_count": (faces + 3) * instances, "dimensions": [2, 3, 1], "unit": "mm"}
     stored, = settings.storage_dir.glob("*/original.3mf")
     assert stored.read_bytes() == source
 
