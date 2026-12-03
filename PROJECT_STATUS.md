@@ -1,11 +1,25 @@
 # Project status
 
+On the larger 3MF XML branch, a synthetic 3MF exceeding 256 MiB of expanded XML imported successfully, reported four triangles, and retained identical original bytes. All 70 backend tests passed. The reported Bambu file was unavailable. Next, deploy the change and retry that file.
+
 Last updated: 2026-11-29
 
 ## Current milestone: v0.1.0 foundation
 3MF import, thumbnails, and interactive previews are merged into `development` through [PR #6](https://github.com/HecklesDev/printhoarder/pull/6).
 
+Recoverable Library deletion is merged into `development` at `4d890cc`. [PR #7](https://github.com/HecklesDev/printhoarder/pull/7)
+
+Bulk permanent deletion is merged into `development` at `7126871`. [PR #8](https://github.com/HecklesDev/printhoarder/pull/8)
+
+OBJ support and configurable larger uploads are merged into `development` at `7bcd6c3`. [PR #9](https://github.com/HecklesDev/printhoarder/pull/9)
+
+PR checks, batch imports, and Library geometry details are merged into `development` at `c62b0a0`. [PR #10](https://github.com/HecklesDev/printhoarder/pull/10)
+
 Library backup, verification, restore, and support for larger 3MF meshes are merged into `development` at `09a64d8` and deployed on Docker Desktop. [PR #11](https://github.com/HecklesDev/printhoarder/pull/11)
+
+Settings backup, restore, and library switching are merged into `development` at `fe470cb` and deployed on Docker Desktop. [PR #12](https://github.com/HecklesDev/printhoarder/pull/12)
+
+The 500 MiB upload limit is merged into `development` at `9d57a90` and Docker Desktop is running an image built from that merge. [PR #13](https://github.com/HecklesDev/printhoarder/pull/13)
 
 - FastAPI exposes health, version, and catalog operations. Alembic manages the SQLite schema. The data directory and model storage directory can be configured independently.
 - The React app has Dashboard, Library, Import, Review Queue, and Settings pages and supports system, light, and dark themes. Import accepts one STL, 3MF, or polygonal OBJ and reports exact duplicates. The upload limit accepts 1 to 500 MiB. It defaults to 500 MiB with Compose and 50 MiB for native runs. The Library supports search, rename with case-insensitive collision checks, automatic thumbnails, and interactive 3D previews. Review Queue is a placeholder.
