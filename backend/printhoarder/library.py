@@ -35,6 +35,7 @@ class ModelRecord(BaseModel):
     current_filename: str
     format: str
     size_bytes: int
+    imported_at: datetime
     purge_pending: bool = Field(default=False, exclude_if=lambda pending: not pending)
 
     @classmethod
@@ -45,6 +46,7 @@ class ModelRecord(BaseModel):
             current_filename=model.current_filename or model.original_filename,
             format=model.format,
             size_bytes=model.size_bytes,
+            imported_at=model.created_at.replace(tzinfo=timezone.utc),
             purge_pending=model.purge_pending,
         )
 

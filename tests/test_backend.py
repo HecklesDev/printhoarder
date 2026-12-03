@@ -124,7 +124,7 @@ def test_catalog_reads_persisted_record(configured):
             connection.execute(text(
                 "INSERT INTO catalog_models "
                 "(original_filename, storage_path, sha256, format, size_bytes, created_at) "
-                "VALUES ('synthetic.stl', 'synthetic.stl', :sha256, 'stl', 42, CURRENT_TIMESTAMP)"
+                "VALUES ('synthetic.stl', 'synthetic.stl', :sha256, 'stl', 42, '2026-01-02 03:04:05')"
             ), {"sha256": "0" * 64})
     finally:
         engine.dispose()
@@ -139,6 +139,7 @@ def test_catalog_reads_persisted_record(configured):
             "current_filename": "synthetic.stl",
             "format": "stl",
             "size_bytes": 42,
+            "imported_at": "2026-01-02T03:04:05Z",
         }]
 
 
@@ -852,7 +853,7 @@ def test_model_details_measure_geometry_and_report_known_units(configured, exten
         details = client.get(path + "/details")
         assert details.status_code == 200
         assert details.headers["cache-control"] == "no-store"
-        assert details.json() == {"triangle_count": triangles, "dimensions": dimensions, "unit": unit}
+        assert details.json() == {"attribution": {"creators": [], "licenses": []}, "triangle_count": triangles, "dimensions": dimensions, "unit": unit}
         assert client.delete(path).status_code == 200
         assert client.get(path + "/details").status_code == 404
 
@@ -871,7 +872,7 @@ def test_large_multicolor_3mf_imports_past_the_previous_xml_and_triangle_limits(
         imported = upload(client, "Large multicolor.3mf", source)
         assert imported.status_code == 201, imported.text
         details = client.get(f"/api/models/{imported.json()['id']}/details")
-        assert details.json() == {"triangle_count": faces + 3, "dimensions": [2, 3, 1], "unit": "mm"}
+        assert details.json() == {"attribution": {"creators": [], "licenses": []}, "triangle_count": faces + 3, "dimensions": [2, 3, 1], "unit": "mm"}
     stored, = settings.storage_dir.glob("*/original.3mf")
     assert stored.read_bytes() == source
 
@@ -1032,3 +1033,23 @@ def test_browser_restore_rejects_an_oversized_stream(configured, monkeypatch):
         )
         assert response.status_code == 413
         assert not list((settings.data_dir / ".browser-backups").iterdir())
+
+@pytest.mark.parametrize(("extension", "source"), [
+    ("obj", b"# Author: Ada Example\n# SPDX-License-Identifier: CC0-1.0\n" + OBJ_TRIANGLE),
+    ("stl", b"Creator: Ada Example; License: CC0-1.0".ljust(80, b"\0") + BINARY_STL[80:]),
+    ("3mf", three_mf_package(three_mf_model().replace("<resources>",
+        '<metadata name="Designer">Ada Example</metadata><metadata name="LicenseTerms">CC0-1.0</metadata>'
+        '<metadata name="Application">Other</metadata><resources>'))),
+])
+def test_embedded_attribution_and_import_time(configured, extension, source):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        imported = upload(client, f"test.{extension}", source).json()
+        route = f"/api/models/{imported['id']}"
+        assert imported["imported_at"].endswith("Z")
+        assert imported["size_bytes"] == len(source)
+        assert client.patch(route, json={"filename": f"renamed.{extension}"}).json()["imported_at"] == imported["imported_at"]
+        assert client.get(route + "/details").json()["attribution"] == {
+            "creators": ["Ada Example"], "licenses": ["CC0-1.0"]}
+        assert client.get(route + "/download").content == source

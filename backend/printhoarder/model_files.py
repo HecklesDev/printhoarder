@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from unicodedata import normalize
 
+from .attribution import Attribution
 from .obj import obj_triangles
 from .stl import TRIANGLE, TRIANGLE_COUNT, Triangle, stl_triangles
 from .three_mf import three_mf_triangles
@@ -39,13 +40,17 @@ def validate_filename(filename: str, expected_format: str | None = None) -> str:
     return model_format
 
 
-def model_triangles(data: bytes | bytearray, model_format: str) -> Iterator[Triangle]:
+def model_triangles(data: bytes | bytearray, model_format: str, attribution: Attribution | None = None) -> Iterator[Triangle]:
     if model_format == "stl":
+        if attribution is not None:
+            binary = len(data) >= 84 and len(data) == 84 + TRIANGLE_COUNT.unpack_from(data, 80)[0] * TRIANGLE.size
+            header = data[:80].rstrip(b"\0 ") if binary else data[:4096].split(b"\n", 1)[0].strip().removeprefix(b"solid ")
+            attribution.labeled_text(bytes(header))
         return stl_triangles(data)
     if model_format == "3mf":
-        return three_mf_triangles(data)
+        return three_mf_triangles(data, attribution)
     if model_format == "obj":
-        return obj_triangles(data)
+        return obj_triangles(data, attribution)
     raise ValueError("Previews are available for STL, 3MF, and OBJ files.")
 
 

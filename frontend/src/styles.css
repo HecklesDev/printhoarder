@@ -125,7 +125,7 @@
   .model-details { width: min(32rem, calc(100% - 2rem)); overflow-wrap: anywhere; }
   .model-properties { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: .55rem 1rem; margin: 0; }
   .model-properties dt { color: var(--muted); }
-  .model-properties dd { margin: 0; }
+  .model-properties dd { margin: 0; overflow-wrap: anywhere; }
   .delete-dialog { width: min(28rem, calc(100% - 2rem)); overflow-wrap: anywhere; }
   .delete-dialog form { justify-content: flex-end; margin-top: 1.25rem; }
   .model-preview::backdrop, .delete-dialog::backdrop, .model-details::backdrop { background: rgb(13 12 10 / .68); }

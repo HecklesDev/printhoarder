@@ -105,6 +105,11 @@ Library backup, verification, restore, and support for larger 3MF meshes are mer
 - In an isolated library inside the existing Docker Desktop container, two requests disconnected after each sent 64 MiB of a 500 MiB 3MF. The catalog and model directory stayed empty after both disconnects. A full retry created exactly one entry. The candidate backend repeated the test without an ASGI traceback and downloaded the full file under its renamed filename with a matching SHA-256. The running deployment remains on `9d57a90`.
 - `python -m pytest --basetemp data/model-download-final-pytest -q` passed 66 tests on Windows, with the existing Starlette test-client warning. The frontend build passed, and Edge downloaded a synthetic STL from the Library and matched its original bytes.
 
+## Library file details
+The local `codex/library-file-details` branch adds import timestamps, file sizes, and on-demand attribution to Library Details. Existing records use their stored UTC import times. Attribution recognizes labeled STL headers and OBJ comments and root 3MF model metadata. Unrecognized fields display as unknown. Review this branch before Docker deployment.
+
+All 69 Windows backend tests and the frontend production build passed. Edge at 360 px verified the imported time, byte count, creator, and license using a synthetic STL.
+
 ## Next session
 1. Review and merge the Library Download and interrupted upload changes before updating Docker Desktop.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
