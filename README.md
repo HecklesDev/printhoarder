@@ -65,7 +65,7 @@ Open [PrintHoarder](http://127.0.0.1:5173). Check the API at [`/api/health`](htt
 1. In **Import**, drop or browse for one or more `.stl`, `.3mf`, or `.obj` files and select **Import files**. The page shows the effective per-file upload limit. The batch shows the result for each file and lets you retry failed uploads. Leaving the page stops the remaining batch.
 2. Open **Library** to see thumbnails and use **Search filenames** to find the original or current name.
 3. Select **Rename**, keep the file's `.stl` or `.3mf` extension, and save. Names must be portable and unique among current catalog names, ignoring case and equivalent Unicode spellings.
-4. Select **Details** to see triangle count and X × Y × Z dimensions. 3MF dimensions are in millimeters. STL and OBJ dimensions are shown with units unspecified. Select **3D preview** to rotate and zoom the model.
+4. Select **Details** to see triangle count and X × Y × Z dimensions. 3MF dimensions are in millimeters. STL and OBJ dimensions are shown with units unspecified. Select **3D preview** to rotate and zoom the model or **Download** to save the original file under its current Library name for use in a slicer.
 5. Select **Delete** and confirm to move a model to **Recently deleted**. Select **Restore** there to return it to the Library.
 6. In **Recently deleted**, check individual models or use **Select all shown** to select the current search results. Choose **Permanently delete** and confirm to free the space used by those files. This removes PrintHoarder’s stored copies and their catalog entries irreversibly.
 

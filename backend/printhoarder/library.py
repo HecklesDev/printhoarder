@@ -4,6 +4,7 @@ import logging
 from os import fsync
 from pathlib import Path
 from tempfile import mkdtemp
+from typing import NamedTuple
 
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, func, or_, select, text
@@ -168,7 +169,13 @@ def set_model_deleted(engine: Engine, model_id: int, *, deleted: bool) -> ModelR
         return record
 
 
-def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> tuple[str, bytes]:
+class VerifiedModel(NamedTuple):
+    format: str
+    filename: str
+    data: bytes
+
+
+def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> VerifiedModel:
     with Session(engine) as session:
         model = session.get(CatalogModel, model_id)
     if model is None or model.deleted_at is not None:
@@ -196,4 +203,4 @@ def read_verified_model(engine: Engine, storage_dir: Path, model_id: int) -> tup
         data = source.read(model.size_bytes + 1)
     if len(data) != model.size_bytes or sha256(data).hexdigest() != model.sha256:
         raise ValueError("The stored model does not match the catalog entry.")
-    return model_format, data
+    return VerifiedModel(model_format, model.current_filename or model.original_filename, data)

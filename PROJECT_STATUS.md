@@ -99,8 +99,14 @@ Library backup, verification, restore, and support for larger 3MF meshes are mer
 - Docker Compose resolved the limit to 500 MiB. Docker Desktop replaced the existing container with the local build. Exactly one healthy PrintHoarder container serves `127.0.0.1:8092` with the original volumes. The catalog and stored SHA-256 matched a verified pre-update ZIP in the ignored `data/500-mib-upload-deploy/20261129-77255295/` directory. The live API reported 524,288,000 bytes and Edge displayed 500 MiB per file.
 - The deployed image imported a synthetic 3MF of exactly 500 MiB in isolated storage. Its stored SHA-256 matched, it produced a thumbnail and preview, it could be backed up with a lower configured upload limit, and a request one byte over received HTTP 413. The test used a small mesh with a large metadata part. Existing archive and mesh limits still apply, and the server buffers each upload in memory.
 
+## Interrupted uploads and model downloads
+
+- `codex/model-download-upload-retry`, based on `9d57a90`, adds a Library Download link using the current catalog filename. Downloads preserve original model bytes, follow the tab's selected library, and use verified reads for active models.
+- In an isolated library inside the existing Docker Desktop container, two requests disconnected after each sent 64 MiB of a 500 MiB 3MF. The catalog and model directory stayed empty after both disconnects. A full retry created exactly one entry. The candidate backend repeated the test without an ASGI traceback and downloaded the full file under its renamed filename with a matching SHA-256. The running deployment remains on `9d57a90`.
+- `python -m pytest --basetemp data/model-download-final-pytest -q` passed 66 tests on Windows, with the existing Starlette test-client warning. The frontend build passed, and Edge downloaded a synthetic STL from the Library and matched its original bytes.
+
 ## Next session
-1. Review the local 500 MiB upload changes for a pull request into `development`.
+1. Review and merge the Library Download and interrupted upload changes before updating Docker Desktop.
 2. Deploy the prepared Compose stack on the owner's Dockge host and validate persistence there.
 3. Continue storage recovery and metadata work within v0.1.
 
