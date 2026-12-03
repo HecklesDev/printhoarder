@@ -39,9 +39,14 @@ export function ModelDetails({ model, onClose }: { model: Model; onClose: () => 
           <><dt>Original filename</dt><dd>{model.original_filename}</dd></>
         )}
         <dt>Format</dt><dd>{model.format.toUpperCase()}</dd>
-        <dt>File size</dt><dd>{model.size_bytes.toLocaleString()} bytes</dd>
+        <dt>Imported</dt><dd><time dateTime={model.imported_at}>{new Date(model.imported_at).toLocaleString()}</time></dd>
+        <dt>File size</dt><dd>{model.size_bytes >= 1024 && (
+          <>{(model.size_bytes / (model.size_bytes >= 1048576 ? 1048576 : 1024)).toLocaleString(undefined, { maximumFractionDigits: 2 })} {model.size_bytes >= 1048576 ? 'MiB' : 'KiB'} · </>
+        )}{model.size_bytes.toLocaleString()} bytes</dd>
         {details && (
           <>
+            <dt>Embedded creator</dt><dd>{details.attribution.creators.join(' · ') || 'Unknown'}</dd>
+            <dt>Embedded license</dt><dd>{details.attribution.licenses.join(' · ') || 'Unknown'}</dd>
             <dt>Triangles</dt><dd>{details.triangle_count.toLocaleString()}</dd>
             <dt>Dimensions (X × Y × Z)</dt>
             <dd>{details.dimensions

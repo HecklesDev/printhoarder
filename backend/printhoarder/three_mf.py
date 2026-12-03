@@ -15,6 +15,7 @@ from zlib import error as DeflateError
 from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import iterparse
 
+from .attribution import Attribution
 from .stl import Point, Triangle
 
 CORE = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
@@ -158,7 +159,8 @@ def _point(point: Point, transform: Transform, unit: float) -> Point:
 
 
 class _Package:
-    def __init__(self, archive: ZipFile) -> None:
+    def __init__(self, archive: ZipFile, attribution: Attribution | None) -> None:
+        self.attribution = attribution
         self.archive = archive
         self.parts = _parts(archive)
         self.models: dict[str, _Model] = {}
@@ -247,6 +249,9 @@ class _Package:
                         namespaces[prefix] = namespace
                     continue
                 if event == "end":
+                    if (self.attribution is not None and part == self.root_part and len(stack) == 2
+                            and element.tag == CORE + "metadata" and element.text):
+                        self.attribution.record(element.get("name", ""), element.text)
                     if len(stack) == 3 and object_id is not None:
                         if isinstance(body, _Mesh):
                             if not body.faces:
@@ -350,11 +355,11 @@ class _Package:
             raise ValueError("The 3MF build contains no mesh geometry.")
 
 
-def three_mf_triangles(data: bytes | bytearray) -> Iterator[Triangle]:
+def three_mf_triangles(data: bytes | bytearray, attribution: Attribution | None = None) -> Iterator[Triangle]:
     _check_directory(data)
     try:
         with ZipFile(BytesIO(data)) as archive:
-            yield from _Package(archive).build_triangles()
+            yield from _Package(archive, attribution).build_triangles()
     except (
         BadZipFile, EOFError, ParseError, DefusedXmlException,
         DeflateError, NotImplementedError, LookupError, UnicodeError,

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (v0.1.0)
+- Expanded Library Details with local import time, readable and exact file size, and explicitly embedded creator and license information for supported model files.
 - Added initial project principles, scope, architecture, roadmap, agent guidance, contribution workflow and acceptance criteria.
 - Added directory placeholders and project-specific Git ignore rules.
 - Added the Phase 1 FastAPI backend, configurable paths, initial SQLite catalog migration, and read-only health, version, and model APIs.

@@ -248,7 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(409, {
                 "code": f"duplicate_{model_format}",
                 "message": f"This {model_format.upper()} is already in your library.",
-                "existing": exc.existing.model_dump(),
+                "existing": exc.existing.model_dump(mode="json"),
             }) from None
         except NameCollision as exc:
             raise HTTPException(409, str(exc)) from None

@@ -27,6 +27,7 @@ export interface Model {
   original_filename: string
   current_filename: string
   format: string
+  imported_at: string
   size_bytes: number
   purge_pending?: boolean
 }
@@ -37,6 +38,7 @@ export interface PurgeResult {
 }
 
 export interface MeshDetails {
+  attribution: { creators: string[]; licenses: string[] }
   triangle_count: number
   dimensions: [number, number, number] | null
   unit: 'mm' | null

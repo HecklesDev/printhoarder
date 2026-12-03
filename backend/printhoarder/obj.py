@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from math import isfinite
 from re import compile
 
+from .attribution import Attribution
 from .stl import DECIMAL, Point, Triangle
 
 MAX_LINE_BYTES = 32 * 1024
@@ -19,7 +20,7 @@ UNSUPPORTED_GEOMETRY = {b"call", b"csh", b"curv", b"curv2", b"surf", b"bsp", b"b
 type Point2 = tuple[float, float]
 
 
-def _statements(data: bytes | bytearray) -> Iterator[tuple[bytes, bytes]]:
+def _statements(data: bytes | bytearray, attribution: Attribution | None) -> Iterator[tuple[bytes, bytes]]:
     start = 3 if data.startswith(b"\xef\xbb\xbf") else 0
     continued = bytearray()
     while start < len(data):
@@ -32,7 +33,10 @@ def _statements(data: bytes | bytearray) -> Iterator[tuple[bytes, bytes]]:
         start = end + 1
         if b"\0" in raw:
             raise ValueError(INVALID_OBJ)
-        line = raw.partition(b"#")[0].strip()
+        statement, _, comment = raw.partition(b"#")
+        if attribution is not None and comment:
+            attribution.labeled_text(comment)
+        line = statement.strip()
         if line.endswith(b"\\"):
             continued.extend(line[:-1])
             continued.append(32)
@@ -138,11 +142,11 @@ def _triangulate(points: list[Point], remaining_work: int) -> tuple[list[Triangl
     return triangles, work
 
 
-def obj_triangles(data: bytes | bytearray) -> Iterator[Triangle]:
+def obj_triangles(data: bytes | bytearray, attribution: Attribution | None = None) -> Iterator[Triangle]:
     vertices = array("d")
     textures = normals = count = 0
     remaining_work = MAX_CONCAVE_WORK
-    for keyword, fields in _statements(data):
+    for keyword, fields in _statements(data, attribution):
         if keyword == b"v":
             if len(vertices) >= MAX_VERTICES * 3:
                 raise ValueError("The OBJ exceeds 2,000,000 vertices.")
