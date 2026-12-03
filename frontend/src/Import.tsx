@@ -10,11 +10,18 @@ type Outcome =
 export function Import({ ready }: { ready: boolean }) {
   const [files, setFiles] = useState<File[]>([])
   const [outcomes, setOutcomes] = useState<(Outcome | undefined)[]>([])
-  const [progress, setProgress] = useState<{ current: number; total: number }>()
+  const [progress, setProgress] = useState<{ current: number; total: number; file: File; bytes: number; last: number }>()
+  const [now, setNow] = useState(Date.now)
   const [dragging, setDragging] = useState(false)
   const [maxUploadBytes, setMaxUploadBytes] = useState<number>()
   const running = useRef<AbortController>(null)
   const busy = progress !== undefined
+  useEffect(() => {
+    if (!busy) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [busy])
+  const waiting = progress ? Math.max(0, Math.floor((now - progress.last) / 1000)) : 0
   const limit = maxUploadBytes === undefined ? '' : `${maxUploadBytes / (1024 * 1024)} MiB`
   const problems = files.map(file => {
     if (!/\.(stl|3mf|obj)$/i.test(file.name)) return 'Choose an STL, 3MF, or OBJ file.'
@@ -55,10 +62,12 @@ export function Import({ ready }: { ready: boolean }) {
     running.current = controller
     try {
       for (const [position, { file, index }] of pending.entries()) {
-        setProgress({ current: position + 1, total: pending.length })
+        const report = (bytes: number) => setProgress({ current: position + 1, total: pending.length, file, bytes, last: Date.now() })
+        report(0)
+        setOutcomes(previous => previous.map((result, i) => i === index ? undefined : result))
         let outcome: Outcome
         try {
-          await uploadModel(file, controller.signal)
+          await uploadModel(file, controller.signal, report)
           outcome = { kind: 'imported' }
         } catch (error) {
           outcome = error instanceof DuplicateModelError
@@ -124,7 +133,14 @@ export function Import({ ready }: { ready: boolean }) {
         </div>
       </form>
       {!ready && <p>Import is available when the local catalog is ready.</p>}
-      {progress && <p role="status">Importing file {progress.current} of {progress.total}…</p>}
+      {progress && <div>
+        <p role="status">File {progress.current} of {progress.total} · {progress.file.name} · {progress.bytes < progress.file.size ? 'Uploading' : 'Upload sent. Waiting for import result.'}</p>
+        <progress aria-label="Current file import progress" max={progress.file.size}
+          value={progress.bytes < progress.file.size ? progress.bytes : undefined} />
+        <span> {progress.bytes < progress.file.size
+          ? `${Math.floor(100 * progress.bytes / progress.file.size)}% uploaded${waiting >= 5 ? ` · No upload progress for ${waiting}s` : ''}`
+          : `Waiting ${waiting}s`}</span>
+      </div>}
       {!busy && !!outcomes.length && (
         <p role="status">{imported} imported · {duplicates} {duplicates === 1 ? 'duplicate' : 'duplicates'} · {failed} failed</p>
       )}

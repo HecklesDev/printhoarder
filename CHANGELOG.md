@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (v0.1.0)
+
+- Added upload progress and processing wait time. Increased the 3MF mesh record limit to 12 million.
 - Raised the expanded 3MF model XML limit to 1 GiB and the total expanded archive limit to 2 GiB. The 500 MiB upload and geometry limits remain unchanged.
 - Expanded Library Details with local import time, readable and exact file size, and explicitly embedded creator and license information for supported model files.
 - Added initial project principles, scope, architecture, roadmap, agent guidance, contribution workflow and acceptance criteria.
