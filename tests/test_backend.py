@@ -1002,7 +1002,35 @@ def test_backup_rejects_modified_originals_and_unsafe_catalog_paths(configured, 
     assert not destination.exists() and outside.read_bytes() == ASCII_STL
 
 
-def test_browser_backup_round_trip_keeps_libraries_independent(configured):
+def test_busy_restore_rejects_overlapping_writes(configured, monkeypatch):
+    from threading import Event
+
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    entered, release = Event(), Event()
+    recover = backup_web._recover_archive
+
+    def paused(*args):
+        entered.set()
+        assert release.wait(10)
+        return recover(*args)
+
+    monkeypatch.setattr(backup_web, "_recover_archive", paused)
+    with TestClient(create_app(settings)) as client, ThreadPoolExecutor() as pool:
+        upload(client, "Existing.stl").raise_for_status()
+        url = client.post("/api/backup/prepare", json={}).json()["download_url"]
+        archive = client.get(url).content
+        headers = {"Content-Type": "application/zip", "X-PrintHoarder-Restore": "replace"}
+        future = pool.submit(client.post, "/api/backup/restore", content=archive, headers=headers)
+        try:
+            assert entered.wait(10)
+            assert upload(client, "Concurrent.stl", BINARY_STL).status_code == 409
+        finally:
+            release.set()
+        assert future.result().status_code == 201
+
+
+def test_browser_backup_replaces_default_and_survives_restart(configured):
     settings, migration = configured
     command.upgrade(migration, "head")
     with TestClient(create_app(settings)) as client:
@@ -1010,7 +1038,7 @@ def test_browser_backup_round_trip_keeps_libraries_independent(configured):
         deleted = upload(client, "Deleted.stl").json()
         model = f"/api/models/{original['id']}"
         assert client.delete(f"/api/models/{deleted['id']}").status_code == 200
-        prepared = client.post("/api/backup/prepare", json={})
+        prepared = client.post("/api/backup/prepare", json={}, headers={"X-PrintHoarder-Theme": "dark"})
         assert prepared.status_code == 201
         url = prepared.json()["download_url"]
         download = client.get(url)
@@ -1018,13 +1046,17 @@ def test_browser_backup_round_trip_keeps_libraries_independent(configured):
         assert download.headers["content-type"] == "application/zip"
         assert "attachment" in download.headers["content-disposition"]
         assert client.get(url).status_code == 404
-        live = client.patch(model, json={"filename": "Changed.stl"}).json()
+        client.patch(model, json={"filename": "Changed.stl"}).raise_for_status()
+        upload(client, "Later.obj", OBJ_TRIANGLE).raise_for_status()
+        assert client.post("/api/backup/restore", content=download.content, headers={"Content-Type": "application/zip"}).status_code == 409
 
-        restored = client.post("/api/backup/restore", content=download.content, headers={"Content-Type": "application/zip"})
+        restored = client.post("/api/backup/restore", content=download.content, headers={"Content-Type": "application/zip", "X-PrintHoarder-Restore": "replace"})
         assert restored.status_code == 201
         recovery = restored.json()
         assert recovery["catalog_entries"] == recovery["model_files"] == 2
-        selected = {"library": recovery["id"]}
+        assert recovery["theme"] == "dark"
+        assert recovery["id"] == "original"
+        selected = {}
         trash = {**selected, "deleted": "true"}
         assert client.get("/api/health", params=selected).status_code == 200
         assert client.get("/api/models", params=selected).json() == [original]
@@ -1033,20 +1065,19 @@ def test_browser_backup_round_trip_keeps_libraries_independent(configured):
         recovered_file = client.get(model + "/download", params=selected)
         assert recovered_file.content == BINARY_STL
         assert recovered_file.headers["content-disposition"].endswith("Original.stl")
-        assert client.get(model + "/download").headers["content-disposition"].endswith("Changed.stl")
+        assert client.get(model + "/download").headers["content-disposition"].endswith("Original.stl")
         assert client.get(model + "/thumbnail", params=selected).headers["content-type"] == "image/png"
         assert client.get(model + "/details", params=selected).json()["triangle_count"] == 1
         assert client.delete(model, params=selected).status_code == 200
         assert client.get("/api/models", params=selected).json() == []
-        assert client.get("/api/models").json() == [live]
+        assert client.get("/api/models").json() == []
         exported = client.post("/api/backup/prepare", params=selected, json={})
         assert exported.status_code == 201
         assert client.get(exported.json()["download_url"]).status_code == 200
 
     with TestClient(create_app(settings)) as restarted:
         options = restarted.get("/api/libraries").json()["libraries"]
-        assert [entry["id"] for entry in options] == ["original", recovery["id"]]
-        assert options[1]["created_at"]
+        assert [entry["id"] for entry in options] == ["original"]
         assert len(restarted.get("/api/models", params=trash).json()) == 2
         assert restarted.get("/api/models", params={"library": "0" * 32}).status_code == 404
 
@@ -1062,7 +1093,7 @@ def test_browser_restore_rejects_unsafe_archive_paths(configured, entry):
         output.writestr(entry, ASCII_STL)
     with TestClient(create_app(settings)) as client:
         model = upload(client, "Safe.stl").json()
-        response = client.post("/api/backup/restore", content=archive.getvalue(), headers={"Content-Type": "application/zip"})
+        response = client.post("/api/backup/restore", content=archive.getvalue(), headers={"Content-Type": "application/zip", "X-PrintHoarder-Restore": "replace"})
         assert response.status_code == 422
         assert client.get("/api/libraries").json()["libraries"] == [{"id": "original", "created_at": None}]
         assert client.get("/api/models").json() == [model]
@@ -1076,7 +1107,7 @@ def test_browser_restore_rejects_an_oversized_stream(configured, monkeypatch):
     with TestClient(create_app(settings)) as client:
         response = client.post(
             "/api/backup/restore", content=iter((b"a" * 64, b"b" * 65)),
-            headers={"Content-Type": "application/zip"},
+            headers={"Content-Type": "application/zip", "X-PrintHoarder-Restore": "replace"},
         )
         assert response.status_code == 413
         assert not list((settings.data_dir / ".browser-backups").iterdir())

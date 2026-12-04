@@ -143,3 +143,7 @@ Native macOS and complete native Linux deployment, ARM64, Dockge, and mounted NA
 At each session end, record branch/commit, completed work, test commands/results, known issues and next action here; commit and push reviewed changes to the relevant branch.
 
 Import crash recovery on codex/import-crash-recovery: Docker SIGKILL after original fsync and before catalog commit reproduced an extra original on the deployed build. On the fixed build, restarting and retrying the exact upload produced one entry, an identical download, and one stored file. All 75 backend tests passed. Recovery requires retrying the same file and does not sweep old unreferenced originals. Live Docker Desktop was untouched. Next, review and deploy the fix.
+
+On codex/restore-default-library, Settings verifies a backup and replaces the default catalog. A disposable old-to-new Docker migration preserved active and deleted records, three original downloads, and the default URL after recreation. Invalid ZIP left the destination unchanged. All 76 backend tests and the frontend production build passed. Existing uncataloged originals and legacy recovered libraries are retained. Next, review and deploy before retrying Dockge.
+
+Verified Settings-to-Settings migration in two isolated Edge browser sessions and two disposable Docker containers using the updated app. Restoring the downloaded ZIP replaced the destination Library. The normal URL showed all three renamed models and the saved theme after reopening, without a library selector.

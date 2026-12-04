@@ -8,7 +8,7 @@ function libraryLabel(library: LibraryChoice): string {
   return `Restored ${created} (${library.id.slice(0, 6)})`
 }
 
-export function BackupSettings({ ready }: { ready: boolean }) {
+export function BackupSettings({ ready, theme, onTheme }: { ready: boolean; theme: string; onTheme: (value: 'light' | 'dark' | 'system') => void }) {
   const [libraries, setLibraries] = useState<LibraryChoice[]>([{ id: originalLibrary, created_at: null }])
   const [selected, setSelected] = useState(activeLibrary)
   const [maxBytes, setMaxBytes] = useState(0)
@@ -35,7 +35,7 @@ export function BackupSettings({ ready }: { ready: boolean }) {
     setStatus('')
     setBusy('backup')
     try {
-      const { download_url } = await prepareBackup()
+      const { download_url } = await prepareBackup(theme)
       const link = document.createElement('a')
       link.href = download_url
       link.download = ''
@@ -59,9 +59,14 @@ export function BackupSettings({ ready }: { ready: boolean }) {
       setError('This backup exceeds the 2 GiB browser backup limit.')
       return
     }
+    if (!window.confirm('Replace the default Library with this backup? Models and changes absent from the backup will disappear from the Library.')) return
     setBusy('restore')
     try {
-      const { id } = await restoreLibrary(file)
+      const { id, theme: savedTheme } = await restoreLibrary(file)
+      if (savedTheme) {
+        onTheme(savedTheme)
+        try { localStorage.setItem('printhoarder-theme', savedTheme) } catch { /* browser storage unavailable */ }
+      }
       openLibrary(id)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not restore the backup.')
@@ -87,8 +92,9 @@ export function BackupSettings({ ready }: { ready: boolean }) {
             {busy === 'restore' ? 'Restoring backup…' : 'Restore backup'}
           </button>
         </div>
-        <p>Restore opens a separate recovered library. Switch libraries below.</p>
+        <p>Restore replaces the default Library. Download a backup first if you want to keep its current contents.</p>
       </form>
+      {libraries.length > 1 && <>
       <label htmlFor="backup-library">Library to open</label>
       <div className="form-controls">
         <select id="backup-library" value={selected} disabled={!!busy} onChange={event => setSelected(event.target.value)}>
@@ -101,6 +107,7 @@ export function BackupSettings({ ready }: { ready: boolean }) {
           Open library
         </button>
       </div>
+      </>}
       {listError && <p className="form-error" role="alert">{listError}</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <p role="status" hidden={!status && !busy}>

@@ -207,17 +207,17 @@ export function fetchLibraries(signal: AbortSignal): Promise<{ libraries: Librar
   return requestJson('/api/libraries', { signal, cache: 'no-store' }, 'Could not load the available libraries.')
 }
 
-export function prepareBackup(): Promise<{ download_url: string }> {
+export function prepareBackup(theme: string): Promise<{ download_url: string }> {
   return requestJson('/api/backup/prepare', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-PrintHoarder-Theme': theme },
   }, 'Could not prepare the backup. Check your connection and try again.')
 }
 
-export function restoreLibrary(file: File): Promise<{ id: string }> {
+export function restoreLibrary(file: File): Promise<{ id: string; theme?: 'light' | 'dark' | 'system' }> {
   return requestJson('/api/backup/restore', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/zip' },
+    headers: { 'Content-Type': 'application/zip', 'X-PrintHoarder-Restore': 'replace' },
     body: file,
   }, 'Could not restore the backup. Check your connection and try again.')
 }

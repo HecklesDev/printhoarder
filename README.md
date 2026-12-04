@@ -95,7 +95,7 @@ Set `PRINTHOARDER_MAX_UPLOAD_MIB` in the backend environment for native runs or 
 
 ## Back up your library
 
-Open **Settings → Backup and restore** to download a ZIP of your library, recover a separate copy, or switch between libraries. The local backup commands also support directory-based backups. [Backup and restore guide](docs/backup.md)
+Open **Settings → Backup and restore** to download a ZIP of your library, replace the default Library from a verified backup, or open a legacy recovered copy. The local backup commands also support directory-based backups. [Backup and restore guide](docs/backup.md)
 
 ## Verify and build
 
