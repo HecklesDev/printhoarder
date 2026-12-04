@@ -44,3 +44,5 @@
 - Verified 61 backend tests, the frontend production build, and download, invalid archive feedback, recovery, and library switching in Edge. The Settings feature is ready for review on `codex/settings-backup-restore` before Docker Desktop deployment.
 - Raised the per-file upload ceiling and Compose default to 500 MiB. Docker Desktop imported an exact 500 MiB synthetic 3MF in isolated storage, served its preview and thumbnail, and rejected a request one byte over the limit. The live deployment uses one replacement container with the existing volumes.
 - Added Library downloads for original STL, 3MF, and OBJ files. Interrupted uploads release their processing slot and can be retried. Isolated Docker Desktop testing verified clean retries and a byte-exact 500 MiB download.
+
+- Retrying an interrupted import now verifies and reuses the stored bytes from that attempt. A disposable Docker crash test verifies catalog, download, and disk contents.
