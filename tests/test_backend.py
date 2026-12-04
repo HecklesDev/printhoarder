@@ -401,6 +401,26 @@ def test_invalid_uploads_leave_no_files(configured):
         assert list(settings.storage_dir.iterdir()) == []
 
 
+@pytest.mark.parametrize("prefix", [b"", ASCII_STL[:31], ASCII_STL, b"unrelated"])
+def test_retry_checks_uncataloged_bytes(configured, prefix):
+    settings, migration = configured
+    command.upgrade(migration, "head")
+    with TestClient(create_app(settings)) as client:
+        directory = settings.storage_dir / f"model-{sha256(ASCII_STL).hexdigest()}_0"
+        directory.mkdir()
+        original = directory / "original.stl"
+        original.write_bytes(prefix)
+        response = upload(client, "Retry.stl", ASCII_STL)
+        if prefix == b"unrelated":
+            assert response.status_code == 503
+            assert original.read_bytes() == prefix
+            assert client.get("/api/models").json() == []
+        else:
+            assert response.status_code == 201
+            assert original.read_bytes() == ASCII_STL
+            assert list(settings.storage_dir.rglob("*.stl")) == [original]
+
+
 def test_failed_storage_write_rolls_back(configured, monkeypatch):
     settings, migration = configured
     command.upgrade(migration, "head")

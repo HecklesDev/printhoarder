@@ -141,3 +141,5 @@ Native macOS and complete native Linux deployment, ARM64, Dockge, and mounted NA
 
 ## Handoff rule
 At each session end, record branch/commit, completed work, test commands/results, known issues and next action here; commit and push reviewed changes to the relevant branch.
+
+Import crash recovery on codex/import-crash-recovery: Docker SIGKILL after original fsync and before catalog commit reproduced an extra original on the deployed build. On the fixed build, restarting and retrying the exact upload produced one entry, an identical download, and one stored file. All 75 backend tests passed. Recovery requires retrying the same file and does not sweep old unreferenced originals. Live Docker Desktop was untouched. Next, review and deploy the fix.

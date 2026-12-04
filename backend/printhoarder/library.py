@@ -3,7 +3,7 @@ from hashlib import sha256
 import logging
 from os import fsync
 from pathlib import Path
-from tempfile import mkdtemp
+from stat import S_ISREG
 from typing import NamedTuple
 
 from pydantic import BaseModel, Field
@@ -103,15 +103,46 @@ def import_model(
         if existing is not None:
             raise DuplicateModel(ModelRecord.from_model(existing))
         _check_name(session, filename)
-        directory = Path(mkdtemp(prefix="model-", dir=storage_dir))
-        original = directory / f"original.{model_format}"
+        # The storage name survives rollback. Only reuse an uncataloged copy
+        # after comparing its complete contents with the incoming file prefix.
+        slot = 0
+        while True:
+            directory = storage_dir / f"model-{digest}_{slot}"
+            original = directory / f"original.{model_format}"
+            slot += 1
+            if session.scalar(select(CatalogModel.id).where(
+                CatalogModel.storage_path == original.relative_to(storage_dir).as_posix()
+            ).limit(1)) is not None:
+                continue
+            try:
+                directory.mkdir(mode=0o700)
+                fresh = True
+                break
+            except FileExistsError:
+                if directory.resolve() != directory or not directory.is_dir():
+                    continue
+                contents = list(directory.iterdir())
+                if not contents or contents == [original] and S_ISREG(original.lstat().st_mode):
+                    fresh = False
+                    break
         created = False
         try:
-            with original.open("xb") as output:
-                created = True
-                output.write(data)
-                output.flush()
-                fsync(output.fileno())
+            if not fresh and original.exists():
+                with original.open("r+b") as output:
+                    offset = 0
+                    while chunk := output.read(MIB):
+                        if chunk != memoryview(data)[offset:offset + len(chunk)]:
+                            raise OSError("The incomplete import does not match the retry.")
+                        offset += len(chunk)
+                    output.write(memoryview(data)[offset:])
+                    output.flush()
+                    fsync(output.fileno())
+            else:
+                with original.open("xb") as output:
+                    created = True
+                    output.write(data)
+                    output.flush()
+                    fsync(output.fileno())
             model = CatalogModel(
                 original_filename=filename,
                 storage_path=original.relative_to(storage_dir).as_posix(),
@@ -126,7 +157,8 @@ def import_model(
             try:
                 if created:
                     original.unlink()
-                directory.rmdir()
+                if fresh:
+                    directory.rmdir()
             except OSError:
                 logger.error("Could not clean up an incomplete model import.")
             raise
