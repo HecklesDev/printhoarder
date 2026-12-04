@@ -1,25 +1,28 @@
 """Package local snapshots for the browser and open recovered libraries."""
 
 from asyncio import Semaphore
+from contextlib import closing
+from hashlib import file_digest
 from datetime import datetime, timezone
 from os import fsync
 from pathlib import Path
 from re import fullmatch
 from shutil import copyfileobj
+import json
 import sqlite3
 from stat import S_ISLNK
 from struct import Struct
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 from time import time
 from uuid import uuid4
 from zipfile import BadZipFile, LargeZipFile, ZIP_STORED, ZipFile
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
-from .backup import CATALOG, MANIFEST, MODELS, _model_paths, create_backup, verify_backup
+from .backup import CATALOG, MANIFEST, MODELS, _catalog_connection, _model_paths, create_backup, verify_backup
 from .config import Settings
 
 ORIGINAL = "original"
@@ -73,7 +76,7 @@ def _check_directory(path: Path) -> None:
         raise ValueError(ARCHIVE_ERROR)
 
 
-def _make_archive(settings: Settings, work: Path) -> str:
+def _make_archive(settings: Settings, work: Path, theme: str | None = None) -> str:
     for old in work.glob("ready-*.zip"):
         try:
             if fullmatch(r"ready-[0-9a-f]{32}\.zip", old.name) and time() - old.lstat().st_mtime > 3600:
@@ -85,6 +88,11 @@ def _make_archive(settings: Settings, work: Path) -> str:
         stage = Path(temporary)
         snapshot = stage / "snapshot"
         create_backup(settings, snapshot)
+        if theme in ("light", "dark", "system"):
+            manifest = snapshot / MANIFEST
+            info = json.loads(manifest.read_text(encoding="utf-8"))
+            info["theme"] = theme
+            manifest.write_text(json.dumps(info), encoding="utf-8")
         files = [file for file in snapshot.rglob("*") if file.is_file()]
         if len(files) > MAX_ENTRIES:
             raise ValueError("This library has too many files for browser backup. Use the local backup commands.")
@@ -125,20 +133,84 @@ def _recover_archive(base: Settings, upload: Path, staging: Path) -> dict[str, s
     entries, files = verify_backup(staging)
     if len(seen) != files + 2:
         raise ValueError(ARCHIVE_ERROR)
-    (staging / MANIFEST).unlink()
-    (staging / RESTORE_MARKER).touch()
-    root = _libraries_root(base)
-    root.mkdir(exist_ok=True)
-    if root.resolve() != root:
-        raise ValueError("The recovered library directory is linked.")
-    library = uuid4().hex
-    staging.rename(root / library)
-    return {"id": library, "catalog_entries": entries, "model_files": files}
+    theme = json.loads((staging / MANIFEST).read_text(encoding="utf-8")).get("theme")
+    storage = base.storage_dir
+    assert storage is not None
+    # Publish all verified bytes before SQLite atomically replaces the catalog.
+    # Never overwrite a destination file, including a destination-only original.
+    created: list[Path] = []
+    publishing = False
+    with closing(_catalog_connection(base.data_dir / CATALOG)) as current:
+        current_paths = {row[0]: (row[1], row[2]) for row in current.execute(
+            "SELECT id, storage_path, sha256 FROM catalog_models"
+        )}
+    try:
+        with closing(_catalog_connection(staging / CATALOG, "rw")) as snapshot:
+            rows = snapshot.execute("SELECT id, storage_path, format, sha256 FROM catalog_models").fetchall()
+            for model_id, relative, fmt, digest in rows:
+                if fmt not in ("stl", "obj", "3mf"):
+                    raise ValueError("Unsupported model format in backup.")
+                source = staging / MODELS / relative
+                old_path, old_digest = current_paths.get(model_id, (relative, None))
+                reuse = old_path if old_digest == digest else relative
+                target = _model_paths(reuse, storage, set())
+                if source.is_file() and target.is_file() and target.stat().st_size == source.stat().st_size:
+                    with target.open("rb") as stream:
+                        if file_digest(stream, "sha256").hexdigest() == digest:
+                            if relative != reuse:
+                                snapshot.execute("UPDATE catalog_models SET storage_path=? WHERE id=?", (reuse, model_id))
+                            continue
+                directory = Path(mkdtemp(prefix="model-", dir=storage))
+                created.append(directory)
+                target = directory / f"original.{fmt}"
+                if source.is_file():
+                    with source.open("rb") as stream, target.open("xb") as output:
+                        copyfileobj(stream, output)
+                        output.flush()
+                        fsync(output.fileno())
+                snapshot.execute("UPDATE catalog_models SET storage_path=? WHERE id=?",
+                                 (target.relative_to(storage).as_posix(), model_id))
+            snapshot.commit()
+            with closing(_catalog_connection(base.data_dir / CATALOG, "rw")) as live:
+                publishing = True
+                snapshot.backup(live)
+    except Exception:
+        if not publishing:
+            for directory in created:
+                for child in directory.iterdir():
+                    child.unlink()
+                directory.rmdir()
+        raise
+    return {"id": ORIGINAL, "catalog_entries": entries, "model_files": files,
+            **({"theme": theme} if theme in ("light", "dark", "system") else {})}
 
 
 def install_backup_routes(app: FastAPI, base: Settings) -> None:
     operations = Semaphore(1)
     work = base.data_dir / ".browser-backups"
+
+    # The Docker service runs one ASGI worker. Reject overlapping mutations
+    # during replacement, including imports already streaming their bodies.
+    writers = 0
+    replacing = False
+
+    @app.middleware("http")
+    async def exclusive_restore(request: Request, call_next):
+        nonlocal writers, replacing
+        if request.method not in ("POST", "PATCH", "PUT", "DELETE"):
+            return await call_next(request)
+        restore = request.url.path.rstrip("/") == "/api/backup/restore"
+        if replacing or (restore and writers):
+            return JSONResponse({"detail": "A Library write is in progress. Retry when it finishes."}, status_code=409)
+        writers += 1
+        if restore:
+            replacing = True
+        try:
+            return await call_next(request)
+        finally:
+            writers -= 1
+            if restore:
+                replacing = False
 
     def work_directory() -> None:
         work.mkdir(parents=True, exist_ok=True)
@@ -169,7 +241,7 @@ def install_backup_routes(app: FastAPI, base: Settings) -> None:
         try:
             async with operations:
                 await run_in_threadpool(work_directory)
-                token = await run_in_threadpool(_make_archive, settings, work)
+                token = await run_in_threadpool(_make_archive, settings, work, request.headers.get("x-printhoarder-theme"))
         except (ValueError, LargeZipFile) as error:
             raise HTTPException(422, str(error)) from None
         except (OSError, sqlite3.Error):
@@ -208,6 +280,8 @@ def install_backup_routes(app: FastAPI, base: Settings) -> None:
     async def restore(request: Request) -> dict[str, str | int]:
         if request.headers.get("content-type") != "application/zip":
             raise HTTPException(415, "Choose a PrintHoarder ZIP backup.")
+        if request.headers.get("x-printhoarder-restore") != "replace":
+            raise HTTPException(409, "Refresh Settings and confirm replacement of the default Library.")
         try:
             async with operations:
                 await run_in_threadpool(work_directory)

@@ -7,10 +7,10 @@ Backup takes a consistent catalog snapshot and checks each copied model against 
 ## From Settings
 
 1. Open **Settings → Backup and restore** and choose **Download backup**. Save the ZIP to a location you can access if the host fails.
-2. To recover a ZIP downloaded from PrintHoarder, choose it under **PrintHoarder backup ZIP** and select **Restore backup**. PrintHoarder verifies the archive and opens a separate recovered library.
-3. Use **Library to open** and **Open library** to switch between the original library and recovered copies. The recovered library URL opens that copy on reload. The plain app URL opens the original library.
+2. To recover a ZIP downloaded from PrintHoarder, choose it under **PrintHoarder backup ZIP** and select **Restore backup**. Confirm replacement of the default Library. Back up the destination first if it contains models you want to keep. After verification, the catalog at the regular app URL matches the snapshot, including model IDs, names, import dates and Recently deleted items. This works with existing PrintHoarder ZIP backups.
+3. New UI backups also carry the selected theme. Old ZIPs leave the theme unchanged. Host-specific settings such as ports, volume mappings, upload limits and credentials remain on the destination. Thumbnails regenerate when needed. Previous versions' recovered libraries remain accessible in Settings. To migrate one, open it and download its backup before restoring.
 
-Browser backup and restore support ZIP files under 2 GiB with up to 40,000 archive entries. Allow server disk space for both the ZIP and a staged library copy. Recovered copies are stored under `restored-libraries` in the catalog data directory, which is the catalog volume for Docker. Use the directory-based commands below for larger libraries and existing CLI backups.
+Allow space on the catalog volume for the ZIP and its expanded contents, and space on the models volume for restored originals. Destination-only models disappear from the catalog. Existing uncataloged files are not automatically erased. Browser backup and restore support ZIP files under 2 GiB with up to 40,000 entries. Use the directory-based commands below for larger libraries and existing CLI backups.
 
 ## Directory-based backups
 

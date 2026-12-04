@@ -79,7 +79,7 @@ export function App() {
         {page === 'review' && <Panel title="No items to review"><p>Import and rename models directly from the Import and Library pages.</p></Panel>}
         {page === 'settings' && (
           <div className="settings-panels">
-            <BackupSettings ready={connection.state === 'connected'} />
+            <BackupSettings theme={theme} onTheme={setTheme} ready={connection.state === 'connected'} />
             <Panel title="Appearance">
               <label htmlFor="theme">Theme</label>
               <select id="theme" value={theme} onChange={event => setTheme(event.target.value as Theme)}>
