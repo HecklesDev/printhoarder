@@ -1,0 +1,32 @@
+services:
+  printhoarder:
+    image: ghcr.io/hecklesdev/printhoarder:latest
+    pull_policy: always
+    environment:
+      PRINTHOARDER_DATA_DIR: "${PRINTHOARDER_COMPOSE_DATA_DIR:-/var/lib/printhoarder/catalog}"
+      PRINTHOARDER_STORAGE_DIR: "${PRINTHOARDER_COMPOSE_STORAGE_DIR:-/var/lib/printhoarder/models}"
+      PRINTHOARDER_MAX_UPLOAD_MIB: "${PRINTHOARDER_MAX_UPLOAD_MIB:-500}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    ports:
+      - "${PRINTHOARDER_BIND_IP:?Set host LAN IPv4}:${PRINTHOARDER_PORT:-8080}:8000"
+      - "${PRINTHOARDER_TAILSCALE_IP:?Set host Tailscale IPv4}:${PRINTHOARDER_PORT:-8080}:8000"
+    volumes:
+      - catalog:/var/lib/printhoarder/catalog
+      - models:/var/lib/printhoarder/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  catalog:
+  models:
