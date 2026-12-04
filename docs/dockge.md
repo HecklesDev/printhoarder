@@ -110,3 +110,6 @@ if actual != expected:
 print(actual)
 PY
 ```
+
+## Pull updates from GitHub Container Registry
+For a Dockge host that has LAN and Tailscale IPv4 addresses, paste the contents of [compose.dockge.yaml](compose.dockge.yaml) into the existing stack. Keep the same stack name and volumes. Set PRINTHOARDER_BIND_IP and PRINTHOARDER_TAILSCALE_IP in the stack .env. The latest image tracks successful image builds from development. Use Dockge Update to pull and recreate. To roll back, replace latest with a previously published full commit SHA. Back up your Library before updates.
